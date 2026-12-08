@@ -8,6 +8,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { QuickSummary } from '../../components/QuickSummary';
 import { api, extractErrorMessage, formatMoney } from '../../services/api';
 
 interface DashboardData {
@@ -66,51 +67,11 @@ export const AdminDashboardPage: React.FC = () => {
     );
   }
 
-  const { kpis, monthlyTrend, deptBreakdown } = data;
+  const { monthlyTrend, deptBreakdown } = data;
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">Active Employees</div>
-          <div className="font-mono mt-2 text-2xl font-semibold text-slate-900">
-            {kpis.activeEmployees}
-          </div>
-          <div className="mt-1 text-xs text-slate-500">
-            {kpis.totalEmployees} total profiles in directory
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">
-            Latest Gross Payroll ({kpis.latestPeriod})
-          </div>
-          <div className="font-mono mt-2 text-2xl font-semibold text-slate-900">
-            {formatMoney(kpis.latestGrossPayroll)}
-          </div>
-          <div className="mt-1 text-xs text-slate-500">
-            {formatMoney(kpis.latestTaxWithheld)} income tax withheld
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">
-            Latest Net Disbursement ({kpis.latestPeriod})
-          </div>
-          <div className="font-mono mt-2 text-2xl font-semibold text-teal-800">
-            {formatMoney(kpis.latestNetPayroll)}
-          </div>
-          <div className="mt-1 text-xs text-slate-500">Snapshot locked upon finalization</div>
-        </div>
-
-        <div className="rounded-lg border border-slate-200 bg-white p-5">
-          <div className="text-xs font-medium text-slate-500">Pending Leave Approvals</div>
-          <div className="font-mono mt-2 text-2xl font-semibold text-amber-700">
-            {kpis.pendingLeaves}
-          </div>
-          <div className="mt-1 text-xs text-slate-500">Awaiting HR/Admin review</div>
-        </div>
-      </div>
+      <QuickSummary />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="rounded-lg border border-slate-200 bg-white p-5 lg:col-span-7">

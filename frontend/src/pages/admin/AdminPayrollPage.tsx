@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Check, CreditCard, Download, FileText, Lock, Play, Plus, X } from 'lucide-react';
 import { api, extractErrorMessage, formatMoney } from '../../services/api';
+import { ExportTable } from '../../services/exportTable';
 import { EmployeeRecord, PayrollRecord } from '../../types/api';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PayslipModal } from '../../components/PayslipModal';
@@ -151,20 +152,36 @@ export const AdminPayrollPage: React.FC = () => {
     }
   };
 
-  const handleExportCsv = async () => {
-    try {
-      const response = await api.get<Blob>('/reports/payroll.csv', { responseType: 'blob' });
-      const url = URL.createObjectURL(response.data);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `salaryall-payroll-${year}-${String(month).padStart(2, '0')}.csv`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      setError(extractErrorMessage(err, 'Unable to export CSV'));
-    }
+  const handleDownloadCsv = () => {
+    ExportTable.toCsv({
+      filename: `salaryall-payroll-${year}-${String(month).padStart(2, '0')}.csv`,
+      columns: [
+        {
+          header: 'Period',
+          accessor: (p) => `${p.pay_year}-${String(p.pay_month).padStart(2, '0')}`,
+        },
+        { header: 'Employee Code', accessor: (p) => p.employee_code },
+        { header: 'Employee Name', accessor: (p) => `${p.first_name} ${p.last_name}` },
+        { header: 'Department', accessor: (p) => p.department_name },
+        { header: 'Working Days', accessor: (p) => p.working_days },
+        { header: 'Unpaid Leave Days', accessor: (p) => p.unpaid_leave_days },
+        { header: 'Basic Salary', accessor: (p) => Number(p.basic_salary || 0).toFixed(2) },
+        { header: 'Allowances', accessor: (p) => Number(p.total_allowances || 0).toFixed(2) },
+        { header: 'Overtime Pay', accessor: (p) => Number(p.overtime_pay || 0).toFixed(2) },
+        { header: 'Bonuses', accessor: (p) => Number(p.total_bonuses || 0).toFixed(2) },
+        { header: 'Gross Salary', accessor: (p) => Number(p.gross_salary || 0).toFixed(2) },
+        { header: 'Tax Deduction', accessor: (p) => Number(p.tax_deduction || 0).toFixed(2) },
+        {
+          header: 'Unpaid Leave Deduction',
+          accessor: (p) => Number(p.unpaid_leave_deduction || 0).toFixed(2),
+        },
+        { header: 'Other Deductions', accessor: (p) => Number(p.other_deductions || 0).toFixed(2) },
+        { header: 'Net Salary', accessor: (p) => Number(p.net_salary || 0).toFixed(2) },
+        { header: 'Status', accessor: (p) => p.status },
+        { header: 'Payslip Number', accessor: (p) => p.payslip_number || '' },
+      ],
+      rows: payrolls,
+    });
   };
 
   return (
@@ -242,11 +259,12 @@ export const AdminPayrollPage: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            onClick={handleDownloadCsv}
+            disabled={payrolls.length === 0}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Download className="h-3.5 w-3.5" />
-            Export CSV
+            Download CSV
           </button>
           {draftIds.length > 0 && (
             <button

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { DollarSign, Plus, Search, UserCheck, UserX, X } from 'lucide-react';
+import { DollarSign, Download, Plus, Search, UserCheck, UserX, X } from 'lucide-react';
 import { api, extractErrorMessage, formatMoney } from '../../services/api';
+import { ExportTable } from '../../services/exportTable';
 import { Department, Designation, EmployeeRecord } from '../../types/api';
 import { StatusBadge } from '../../components/StatusBadge';
 
@@ -171,6 +172,36 @@ export const AdminEmployeesPage: React.FC = () => {
     );
   });
 
+  const handleDownloadCsv = () => {
+    ExportTable.toCsv({
+      filename: `salaryall-employees-${new Date().toISOString().slice(0, 10)}.csv`,
+      columns: [
+        { header: 'Employee Code', accessor: (e) => e.employee_code },
+        { header: 'Full Name', accessor: (e) => `${e.first_name} ${e.last_name}` },
+        { header: 'Email', accessor: (e) => e.email },
+        { header: 'Department', accessor: (e) => e.department_name },
+        { header: 'Designation', accessor: (e) => e.designation_title },
+        { header: 'Basic Salary', accessor: (e) => Number(e.basic_salary || 0).toFixed(2) },
+        {
+          header: 'Total Allowances',
+          accessor: (e) =>
+            (
+              Number(e.housing_allowance || 0) +
+              Number(e.transport_allowance || 0) +
+              Number(e.medical_allowance || 0) +
+              Number(e.other_allowances || 0)
+            ).toFixed(2),
+        },
+        {
+          header: 'Provident Fund (%)',
+          accessor: (e) => Number(e.provident_fund_percent || 0).toFixed(2),
+        },
+        { header: 'Status', accessor: (e) => e.employment_status },
+      ],
+      rows: filtered,
+    });
+  };
+
   return (
     <div className="space-y-5">
       {notice && (
@@ -194,14 +225,25 @@ export const AdminEmployeesPage: React.FC = () => {
           />
         </div>
 
-        <button
-          type="button"
-          onClick={openOnboard}
-          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-teal-800 px-4 py-2 text-xs font-medium text-white hover:bg-teal-900"
-        >
-          <Plus className="h-4 w-4" />
-          Onboard Employee
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleDownloadCsv}
+            disabled={filtered.length === 0}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Download CSV
+          </button>
+          <button
+            type="button"
+            onClick={openOnboard}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-teal-800 px-4 py-2 text-xs font-medium text-white hover:bg-teal-900"
+          >
+            <Plus className="h-4 w-4" />
+            Onboard Employee
+          </button>
+        </div>
       </div>
 
       <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
