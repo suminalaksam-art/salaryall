@@ -2,6 +2,11 @@
   "name": "salaryall-desktop",
   "version": "1.0.0",
   "description": "Desktop Salary & Payroll Management System",
+  "homepage": "https://github.com/suminalaksam-art/salaryall",
+  "author": {
+    "name": "suminalaksam-art",
+    "email": "suminalaksam29@gmail.com"
+  },
   "main": "main.js",
   "private": true,
   "scripts": {
@@ -52,6 +57,7 @@
     "linux": {
       "icon": "assets/icon.png",
       "category": "Office",
+      "maintainer": "suminalaksam-art <suminalaksam29@gmail.com>",
       "target": [
         {
           "target": "AppImage",
