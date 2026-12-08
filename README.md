@@ -1,0 +1,2 @@
+# salaryall
+salary management system
