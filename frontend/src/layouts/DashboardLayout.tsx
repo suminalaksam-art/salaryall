@@ -77,7 +77,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
             <span className="font-mono text-[11px] text-slate-400">v{appVersion}</span>
           </button>
           <div className="px-1 text-[11px] text-slate-500 truncate">
-            {storageMode === 'mysql' ? 'MySQL Connected' : 'Preview Store'} · {serverUrl}
+            {storageMode === 'sqlite' ? 'SQLite Connected' : 'Store Connected'} · {serverUrl}
           </div>
         </div>
       </aside>

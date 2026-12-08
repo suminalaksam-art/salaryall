@@ -1,5 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api, extractErrorMessage, setAuthToken } from '../services/api';
+import {
+  api,
+  extractErrorMessage,
+  setAuthToken,
+  setEmbeddedServerDefault,
+} from '../services/api';
 import { AuthUser } from '../types/api';
 
 interface AuthContextValue {
@@ -24,7 +29,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [needsAdminSetup, setNeedsAdminSetup] = useState(false);
-  const [storageMode, setStorageMode] = useState('mysql');
+  const [storageMode, setStorageMode] = useState('sqlite');
   const [loading, setLoading] = useState(true);
   const [connectionError, setConnectionError] = useState<string | null>(null);
 
@@ -32,11 +37,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setLoading(true);
     setConnectionError(null);
     try {
+      if (window.electronAPI?.getLocalServerUrl) {
+        const localUrl = await window.electronAPI.getLocalServerUrl();
+        if (localUrl) {
+          setEmbeddedServerDefault(localUrl);
+        }
+      }
       const res = await api.get<{ needsAdminSetup: boolean; storageMode: string }>(
         '/auth/setup-status'
       );
       setNeedsAdminSetup(Boolean(res.data.needsAdminSetup));
-      setStorageMode(res.data.storageMode || 'mysql');
+      setStorageMode(res.data.storageMode || 'sqlite');
     } catch (err) {
       setConnectionError(
         extractErrorMessage(err, 'Cannot reach the payroll backend API server.')

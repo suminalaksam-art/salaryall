@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { isUsingMemoryStore, withTransaction } from '../config/db.js';
+import { withTransaction } from '../config/db.js';
 import { signAuthToken } from '../middleware/authMiddleware.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import {
@@ -55,7 +55,7 @@ export async function getSetupStatus(_req, res, next) {
     const adminExists = await hasAnyAdminUser();
     res.json({
       needsAdminSetup: !adminExists,
-      storageMode: isUsingMemoryStore() ? 'preview-memory' : 'mysql',
+      storageMode: 'sqlite',
     });
   } catch (err) {
     next(err);

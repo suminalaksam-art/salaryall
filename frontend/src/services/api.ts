@@ -4,6 +4,7 @@ const SERVER_URL_KEY = 'salaryall_server_url';
 
 // Token is kept strictly in JS memory (never in localStorage or sessionStorage)
 let inMemoryToken: string | null = null;
+let embeddedServerDefaultUrl: string | null = null;
 
 export function setAuthToken(token: string | null) {
   inMemoryToken = token;
@@ -14,18 +15,46 @@ export function getAuthToken(): string | null {
 }
 
 export function getDefaultServerUrl(): string {
-  // Packaged Electron loads from file:// so it needs an explicit HTTP backend URL
+  // Packaged Electron loads from file:// and runs its own embedded Express + SQLite server
   if (typeof window !== 'undefined' && window.location.protocol === 'file:') {
-    return 'http://localhost:5000';
+    return embeddedServerDefaultUrl || 'http://127.0.0.1:5000';
   }
   // Browser / AI Studio / Vite dev uses same-origin proxy (/api)
   return '';
 }
 
+export function hasCustomServerUrl(): boolean {
+  try {
+    const saved = localStorage.getItem(SERVER_URL_KEY);
+    return saved !== null && saved.trim().length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export function setEmbeddedServerDefault(url: string | null) {
+  if (!url) return;
+  embeddedServerDefaultUrl = url.trim().replace(/\/+$/, '');
+  if (!hasCustomServerUrl() && typeof window !== 'undefined' && window.location.protocol === 'file:') {
+    api.defaults.baseURL = `${embeddedServerDefaultUrl}/api`;
+  }
+}
+
+export function resetToEmbeddedServer(): string {
+  try {
+    localStorage.removeItem(SERVER_URL_KEY);
+  } catch {
+    // Ignore storage remove failure
+  }
+  const target = getDefaultServerUrl();
+  api.defaults.baseURL = target ? `${target}/api` : '/api';
+  return target;
+}
+
 export function getConfiguredServerUrl(): string {
   try {
     const saved = localStorage.getItem(SERVER_URL_KEY);
-    if (saved !== null) return saved;
+    if (saved !== null && saved.trim().length > 0) return saved;
   } catch {
     // Ignore storage read failure
   }
@@ -35,12 +64,17 @@ export function getConfiguredServerUrl(): string {
 export function setConfiguredServerUrl(url: string): string {
   const cleaned = url.trim().replace(/\/+$/, '');
   try {
-    localStorage.setItem(SERVER_URL_KEY, cleaned);
+    if (cleaned) {
+      localStorage.setItem(SERVER_URL_KEY, cleaned);
+    } else {
+      localStorage.removeItem(SERVER_URL_KEY);
+    }
   } catch {
     // Ignore storage write failure
   }
-  api.defaults.baseURL = cleaned ? `${cleaned}/api` : '/api';
-  return cleaned;
+  const effective = cleaned || getDefaultServerUrl();
+  api.defaults.baseURL = effective ? `${effective}/api` : '/api';
+  return effective;
 }
 
 export const api = axios.create({

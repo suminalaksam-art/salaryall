@@ -36,6 +36,12 @@
       "dist-frontend/**/*",
       "assets/**/*"
     ],
+    "extraResources": [
+      {
+        "from": "dist-backend",
+        "to": "backend"
+      }
+    ],
     "win": {
       "icon": "assets/icon.png",
       "target": [

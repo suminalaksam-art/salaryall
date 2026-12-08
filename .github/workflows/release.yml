@@ -47,8 +47,12 @@ jobs:
         working-directory: frontend
         run: npm run build
 
-      - name: Copy built frontend into desktop bundle
-        run: node -e "const fs=require('fs');fs.rmSync('desktop/dist-frontend',{recursive:true,force:true});fs.cpSync('frontend/dist','desktop/dist-frontend',{recursive:true});"
+      - name: Copy built frontend and backend into desktop bundle
+        run: node -e "const fs=require('fs'),path=require('path');fs.rmSync('desktop/dist-frontend',{recursive:true,force:true});fs.cpSync('frontend/dist','desktop/dist-frontend',{recursive:true});fs.rmSync('desktop/dist-backend',{recursive:true,force:true});const skip=new Set([path.resolve('backend','node_modules'),path.resolve('backend','data'),path.resolve('backend','.env')]);fs.cpSync('backend','desktop/dist-backend',{recursive:true,filter:(src)=>!skip.has(path.resolve(src))});"
+
+      - name: Install bundled backend production dependencies
+        working-directory: desktop/dist-backend
+        run: npm install --omit=dev
 
       - name: Install desktop dependencies
         working-directory: desktop

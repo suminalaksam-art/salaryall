@@ -2,7 +2,11 @@ import React, { useState } from 'react';
 import { AlertTriangle, Lock, RefreshCw, Server, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useUpdates } from '../../context/UpdateContext';
-import { getConfiguredServerUrl, setConfiguredServerUrl } from '../../services/api';
+import {
+  getConfiguredServerUrl,
+  resetToEmbeddedServer,
+  setConfiguredServerUrl,
+} from '../../services/api';
 
 export const LoginPage: React.FC = () => {
   const {
@@ -212,7 +216,7 @@ export const LoginPage: React.FC = () => {
 
             <div className="space-y-1.5 pt-2 text-center text-[11px] text-slate-500">
               <div>
-                Mode: {storageMode === 'mysql' ? 'MySQL 8.0 Server' : 'Preview Relational Store'} ·{' '}
+                Mode: {storageMode === 'sqlite' ? 'SQLite Database' : 'Relational Store'} ·{' '}
                 {getConfiguredServerUrl() || 'Local Integrated API'}
               </div>
               <div>
@@ -251,35 +255,49 @@ export const LoginPage: React.FC = () => {
             <form onSubmit={handleSaveServerUrl} className="space-y-4 px-5 py-5">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Central Express API Base URL
+                  Express API Base URL
                 </label>
                 <input
                   type="text"
                   value={serverUrlInput}
                   onChange={(e) => setServerUrlInput(e.target.value)}
-                  placeholder="http://localhost:5000 (leave blank for same-origin)"
+                  placeholder="http://127.0.0.1:5000 (built-in desktop server)"
                   className="font-mono w-full rounded-md border border-slate-300 px-3 py-2 text-xs focus:border-teal-700 focus:outline-none"
                 />
                 <p className="mt-1.5 text-xs text-slate-500">
-                  In packaged Electron desktop mode, point this to your LAN or VPS Express API
-                  server (e.g., <span className="font-mono">http://192.168.1.50:5000</span>). Leave
-                  blank when running in integrated web preview.
+                  The desktop app runs its own built-in SQLite server automatically. Only change
+                  this if connecting to a shared office LAN or VPS server (e.g.,{' '}
+                  <span className="font-mono">http://192.168.1.50:5000</span>).
                 </p>
               </div>
-              <div className="flex justify-end gap-2 border-t border-slate-200 pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4">
                 <button
                   type="button"
-                  onClick={() => setServerModalOpen(false)}
-                  className="rounded-md border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  onClick={async () => {
+                    const builtIn = resetToEmbeddedServer();
+                    setServerUrlInput(builtIn);
+                    setServerModalOpen(false);
+                    await refreshSetupStatus();
+                  }}
+                  className="rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100"
                 >
-                  Cancel
+                  Use Built-In Server
                 </button>
-                <button
-                  type="submit"
-                  className="rounded-md bg-teal-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-teal-900"
-                >
-                  Save & Reconnect
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setServerModalOpen(false)}
+                    className="rounded-md border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="rounded-md bg-teal-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-teal-900"
+                  >
+                    Save & Reconnect
+                  </button>
+                </div>
               </div>
             </form>
           </div>

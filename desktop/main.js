@@ -1,9 +1,92 @@
 const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const fs = require('fs');
+const http = require('http');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const { autoUpdater } = require('electron-updater');
 
 let mainWindow = null;
+let embeddedServer = null;
+let localServerUrl = null;
+
+function resolveBackendDir() {
+  if (app.isPackaged) {
+    return path.join(process.resourcesPath, 'backend');
+  }
+  const localDist = path.join(__dirname, 'dist-backend');
+  if (fs.existsSync(path.join(localDist, 'app.js'))) {
+    return localDist;
+  }
+  return path.resolve(__dirname, '..', 'backend');
+}
+
+function listenOnPort(server, port) {
+  return new Promise((resolve, reject) => {
+    const onError = (err) => {
+      server.removeListener('listening', onListening);
+      reject(err);
+    };
+    const onListening = () => {
+      server.removeListener('error', onError);
+      resolve(server.address());
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen(port, '127.0.0.1');
+  });
+}
+
+async function startEmbeddedServer() {
+  if (localServerUrl) return localServerUrl;
+
+  const backendDir = resolveBackendDir();
+  if (!fs.existsSync(path.join(backendDir, 'app.js'))) {
+    console.warn('[desktop] Embedded backend folder not found at:', backendDir);
+    return null;
+  }
+
+  try {
+    if (app.isPackaged) {
+      process.env.SQLITE_DB_PATH = path.join(app.getPath('userData'), 'salaryall.db');
+      process.env.NODE_ENV = 'production';
+    } else if (!process.env.SQLITE_DB_PATH) {
+      process.env.SQLITE_DB_PATH = path.join(backendDir, 'data', 'salaryall.db');
+    }
+
+    const dbModuleUrl = pathToFileURL(path.join(backendDir, 'config', 'db.js')).href;
+    const authModuleUrl = pathToFileURL(path.join(backendDir, 'controllers', 'authController.js')).href;
+    const appModuleUrl = pathToFileURL(path.join(backendDir, 'app.js')).href;
+
+    const { initDatabase } = await import(dbModuleUrl);
+    const { ensureEnvConfiguredAdmin } = await import(authModuleUrl);
+    const { createApiApp } = await import(appModuleUrl);
+
+    await initDatabase();
+    await ensureEnvConfiguredAdmin();
+
+    const expressApp = createApiApp({ mountStandaloneRoot: true });
+    embeddedServer = http.createServer(expressApp);
+
+    let address;
+    try {
+      address = await listenOnPort(embeddedServer, 5000);
+    } catch (err) {
+      if (err && err.code === 'EADDRINUSE') {
+        address = await listenOnPort(embeddedServer, 0);
+      } else {
+        throw err;
+      }
+    }
+
+    const port = typeof address === 'object' && address ? address.port : 5000;
+    localServerUrl = `http://127.0.0.1:${port}`;
+    console.log(`[desktop] Embedded SalaryAll API + SQLite running at ${localServerUrl}`);
+    return localServerUrl;
+  } catch (err) {
+    console.error('[desktop] Failed to start embedded backend:', err);
+    return null;
+  }
+}
 
 function sendUpdateStatus(payload) {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -85,7 +168,7 @@ function createMainWindow() {
   });
 
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
-    if (errorCode === -3) return; // Ignore aborted navigations
+    if (errorCode === -3) return;
     const fallbackHtml = `
       <!doctype html>
       <html>
@@ -119,11 +202,12 @@ function createMainWindow() {
   }
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  await startEmbeddedServer();
   configureAutoUpdater();
-  createMainWindow();
 
   ipcMain.handle('app:get-version', () => app.getVersion());
+  ipcMain.handle('app:get-server-url', () => localServerUrl);
 
   ipcMain.handle('updater:check', async () => {
     if (!app.isPackaged) {
@@ -173,6 +257,8 @@ app.whenReady().then(() => {
     return { saved: true, filePath: result.filePath };
   });
 
+  createMainWindow();
+
   if (app.isPackaged) {
     setTimeout(() => {
       autoUpdater.checkForUpdates().catch(() => {});
@@ -182,6 +268,17 @@ app.whenReady().then(() => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
   });
+});
+
+app.on('before-quit', () => {
+  if (embeddedServer) {
+    try {
+      embeddedServer.close();
+    } catch {
+      // Ignore shutdown error
+    }
+    embeddedServer = null;
+  }
 });
 
 app.on('window-all-closed', () => {

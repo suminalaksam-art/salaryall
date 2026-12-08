@@ -171,6 +171,7 @@ declare global {
     electronAPI?: {
       isElectron: boolean;
       getAppVersion: () => Promise<string>;
+      getLocalServerUrl?: () => Promise<string | null>;
       checkForUpdates: () => Promise<unknown>;
       downloadUpdate: () => Promise<unknown>;
       quitAndInstall: () => Promise<void>;
