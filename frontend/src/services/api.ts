@@ -1,0 +1,74 @@
+import axios from 'axios';
+
+const SERVER_URL_KEY = 'salaryall_server_url';
+
+// Token is kept strictly in JS memory (never in localStorage or sessionStorage)
+let inMemoryToken: string | null = null;
+
+export function setAuthToken(token: string | null) {
+  inMemoryToken = token;
+}
+
+export function getAuthToken(): string | null {
+  return inMemoryToken;
+}
+
+export function getDefaultServerUrl(): string {
+  // Packaged Electron loads from file:// so it needs an explicit HTTP backend URL
+  if (typeof window !== 'undefined' && window.location.protocol === 'file:') {
+    return 'http://localhost:5000';
+  }
+  // Browser / AI Studio / Vite dev uses same-origin proxy (/api)
+  return '';
+}
+
+export function getConfiguredServerUrl(): string {
+  try {
+    const saved = localStorage.getItem(SERVER_URL_KEY);
+    if (saved !== null) return saved;
+  } catch {
+    // Ignore storage read failure
+  }
+  return getDefaultServerUrl();
+}
+
+export function setConfiguredServerUrl(url: string): string {
+  const cleaned = url.trim().replace(/\/+$/, '');
+  try {
+    localStorage.setItem(SERVER_URL_KEY, cleaned);
+  } catch {
+    // Ignore storage write failure
+  }
+  api.defaults.baseURL = cleaned ? `${cleaned}/api` : '/api';
+  return cleaned;
+}
+
+export const api = axios.create({
+  baseURL: getConfiguredServerUrl() ? `${getConfiguredServerUrl()}/api` : '/api',
+  timeout: 15000,
+});
+
+api.interceptors.request.use((config) => {
+  if (inMemoryToken) {
+    config.headers.Authorization = `Bearer ${inMemoryToken}`;
+  }
+  return config;
+});
+
+export function formatMoney(amount: number | string | null | undefined): string {
+  const num = Number(amount || 0);
+  return `$${num.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+export function extractErrorMessage(err: unknown, fallback = 'Request failed'): string {
+  if (axios.isAxiosError(err)) {
+    const data = err.response?.data as { error?: string } | undefined;
+    if (data?.error) return data.error;
+    if (err.message) return err.message;
+  }
+  if (err instanceof Error) return err.message;
+  return fallback;
+}

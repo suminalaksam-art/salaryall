@@ -1,0 +1,56 @@
+{
+  "name": "salaryall-desktop",
+  "version": "1.0.0",
+  "description": "Desktop Salary & Payroll Management System",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win",
+    "dist:generic": "electron-builder --win -c.publish.provider=generic -c.publish.url=http://localhost:5000/releases"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^34.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.salaryall.desktop",
+    "productName": "SalaryAll Payroll",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "dist-frontend/**/*",
+      "assets/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "suminalaksam-art",
+        "repo": "salaryall"
+      }
+    ]
+  }
+}

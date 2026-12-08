@@ -1,0 +1,247 @@
+import bcrypt from 'bcryptjs';
+import { z } from 'zod';
+import { withTransaction } from '../config/db.js';
+import { HttpError } from '../middleware/errorHandler.js';
+import {
+  createEmployeeWithStructure,
+  getEmployeeById,
+  listEmployees,
+  listSalaryStructures,
+  setEmployeeActiveStatus,
+  updateEmployeeProfile,
+  updateSalaryStructure,
+} from '../models/employeeModel.js';
+import { logAudit } from '../services/auditService.js';
+
+const onboardSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(8, 'Initial password must be at least 8 characters'),
+  role: z.enum(['admin', 'employee']).default('employee'),
+  employeeCode: z.string().min(2).max(32),
+  firstName: z.string().min(1).max(80),
+  lastName: z.string().min(1).max(80),
+  phone: z.string().max(30).optional(),
+  address: z.string().max(255).optional(),
+  hireDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  departmentId: z.coerce.number().int().positive(),
+  designationId: z.coerce.number().int().positive(),
+  bankName: z.string().max(100).optional(),
+  bankAccountNumber: z.string().max(64).optional(),
+  taxIdNumber: z.string().max(64).optional(),
+  basicSalary: z.coerce.number().nonnegative(),
+  housingAllowance: z.coerce.number().nonnegative().default(0),
+  transportAllowance: z.coerce.number().nonnegative().default(0),
+  medicalAllowance: z.coerce.number().nonnegative().default(0),
+  otherAllowances: z.coerce.number().nonnegative().default(0),
+  providentFundPercent: z.coerce.number().min(0).max(50).default(5),
+});
+
+const salaryStructureSchema = z.object({
+  basicSalary: z.coerce.number().positive(),
+  housingAllowance: z.coerce.number().nonnegative().default(0),
+  transportAllowance: z.coerce.number().nonnegative().default(0),
+  medicalAllowance: z.coerce.number().nonnegative().default(0),
+  otherAllowances: z.coerce.number().nonnegative().default(0),
+  providentFundPercent: z.coerce.number().min(0).max(50).default(5),
+  effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+
+export async function getAllEmployees(_req, res, next) {
+  try {
+    const employees = await listEmployees();
+    res.json({ employees });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getEmployeeDetail(req, res, next) {
+  try {
+    const targetId = Number(req.params.id);
+    if (!Number.isInteger(targetId) || targetId <= 0) {
+      throw new HttpError(400, 'Invalid employee ID');
+    }
+
+    // IDOR enforcement
+    if (req.user.role !== 'admin' && req.user.employeeId !== targetId) {
+      throw new HttpError(403, 'You can only view your own employee profile');
+    }
+
+    const employee = await getEmployeeById(targetId);
+    if (!employee) throw new HttpError(404, 'Employee not found');
+    res.json({ employee });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function onboardEmployee(req, res, next) {
+  try {
+    const parsed = onboardSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new HttpError(400, parsed.error.issues[0]?.message || 'Invalid employee data');
+    }
+
+    const d = parsed.data;
+    const passwordHash = await bcrypt.hash(d.password, 10);
+
+    const created = await withTransaction(async (tx) => {
+      const result = await createEmployeeWithStructure({
+        tx,
+        email: d.email,
+        passwordHash,
+        role: d.role,
+        employeeCode: d.employeeCode,
+        firstName: d.firstName,
+        lastName: d.lastName,
+        phone: d.phone,
+        address: d.address,
+        hireDate: d.hireDate,
+        departmentId: d.departmentId,
+        designationId: d.designationId,
+        bankName: d.bankName,
+        bankAccountNumber: d.bankAccountNumber,
+        taxIdNumber: d.taxIdNumber,
+        salary: {
+          basicSalary: d.basicSalary,
+          housingAllowance: d.housingAllowance,
+          transportAllowance: d.transportAllowance,
+          medicalAllowance: d.medicalAllowance,
+          otherAllowances: d.otherAllowances,
+          providentFundPercent: d.providentFundPercent,
+        },
+      });
+
+      await logAudit({
+        userId: req.user.userId,
+        action: 'EMPLOYEE_ONBOARDED',
+        entityName: 'employees',
+        entityId: result.employeeId,
+        details: { employeeCode: d.employeeCode, email: d.email },
+        tx,
+      });
+
+      return result;
+    });
+
+    const employee = await getEmployeeById(created.employeeId);
+    res.status(201).json({ employee });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateEmployee(req, res, next) {
+  try {
+    const targetId = Number(req.params.id);
+    if (!Number.isInteger(targetId) || targetId <= 0) {
+      throw new HttpError(400, 'Invalid employee ID');
+    }
+    if (req.user.role !== 'admin' && req.user.employeeId !== targetId) {
+      throw new HttpError(403, 'Forbidden');
+    }
+
+    const existing = await getEmployeeById(targetId);
+    if (!existing) throw new HttpError(404, 'Employee not found');
+
+    const body = req.body || {};
+    await updateEmployeeProfile(targetId, {
+      firstName: String(body.firstName || existing.first_name),
+      lastName: String(body.lastName || existing.last_name),
+      phone: body.phone ?? existing.phone,
+      address: body.address ?? existing.address,
+      departmentId:
+        req.user.role === 'admin' && body.departmentId
+          ? Number(body.departmentId)
+          : existing.department_id,
+      designationId:
+        req.user.role === 'admin' && body.designationId
+          ? Number(body.designationId)
+          : existing.designation_id,
+      bankName: body.bankName ?? existing.bank_name,
+      bankAccountNumber: body.bankAccountNumber ?? existing.bank_account_number,
+      taxIdNumber: body.taxIdNumber ?? existing.tax_id_number,
+    });
+
+    await logAudit({
+      userId: req.user.userId,
+      action: 'EMPLOYEE_UPDATED',
+      entityName: 'employees',
+      entityId: targetId,
+    });
+
+    const updated = await getEmployeeById(targetId);
+    res.json({ employee: updated });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function toggleEmployeeStatus(req, res, next) {
+  try {
+    const targetId = Number(req.params.id);
+    const isActive = Boolean(req.body?.isActive);
+    await withTransaction(async (tx) => {
+      await setEmployeeActiveStatus({ tx, employeeId: targetId, isActive });
+      await logAudit({
+        userId: req.user.userId,
+        action: isActive ? 'EMPLOYEE_REACTIVATED' : 'EMPLOYEE_DEACTIVATED',
+        entityName: 'employees',
+        entityId: targetId,
+        tx,
+      });
+    });
+    const updated = await getEmployeeById(targetId);
+    res.json({ employee: updated });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getSalaryStructures(req, res, next) {
+  try {
+    const requestedEmpId = req.query.employeeId ? Number(req.query.employeeId) : null;
+    if (req.user.role !== 'admin') {
+      const structures = await listSalaryStructures(req.user.employeeId);
+      return res.json({ salaryStructures: structures });
+    }
+    const structures = await listSalaryStructures(requestedEmpId);
+    res.json({ salaryStructures: structures });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function postSalaryStructure(req, res, next) {
+  try {
+    const employeeId = Number(req.params.employeeId);
+    if (!Number.isInteger(employeeId) || employeeId <= 0) {
+      throw new HttpError(400, 'Invalid employee ID');
+    }
+    const parsed = salaryStructureSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new HttpError(400, parsed.error.issues[0]?.message || 'Invalid salary structure');
+    }
+
+    const structureId = await withTransaction(async (tx) => {
+      const id = await updateSalaryStructure({
+        tx,
+        employeeId,
+        salary: parsed.data,
+      });
+      await logAudit({
+        userId: req.user.userId,
+        action: 'SALARY_STRUCTURE_UPDATED',
+        entityName: 'salary_structures',
+        entityId: id,
+        details: { employeeId, basicSalary: parsed.data.basicSalary },
+        tx,
+      });
+      return id;
+    });
+
+    res.status(201).json({ structureId });
+  } catch (err) {
+    next(err);
+  }
+}

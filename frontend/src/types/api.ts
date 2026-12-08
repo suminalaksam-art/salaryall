@@ -1,0 +1,184 @@
+export type UserRole = 'admin' | 'employee';
+
+export interface AuthUser {
+  id: number;
+  email: string;
+  role: UserRole;
+  employeeId: number | null;
+  firstName: string;
+  lastName: string;
+  employeeCode: string;
+}
+
+export interface Department {
+  id: number;
+  name: string;
+  description: string | null;
+  employee_count?: number;
+}
+
+export interface Designation {
+  id: number;
+  title: string;
+  level_order: number;
+}
+
+export interface EmployeeRecord {
+  id: number;
+  user_id: number;
+  employee_code: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  role: UserRole;
+  is_active: number;
+  phone: string;
+  address: string;
+  hire_date: string;
+  department_id: number;
+  designation_id: number;
+  department_name: string;
+  designation_title: string;
+  employment_status: 'active' | 'on_leave' | 'terminated';
+  bank_name: string;
+  bank_account_number: string;
+  tax_id_number: string;
+  basic_salary: number;
+  housing_allowance: number;
+  transport_allowance: number;
+  medical_allowance: number;
+  other_allowances: number;
+  provident_fund_percent: number;
+}
+
+export interface TaxSlab {
+  id: number;
+  slab_name: string;
+  min_annual_income: number;
+  max_annual_income: number | null;
+  tax_rate_percent: number;
+  is_active: number;
+}
+
+export interface AttendanceRecord {
+  id: number;
+  employee_id: number;
+  employee_code: string;
+  first_name: string;
+  last_name: string;
+  attendance_date: string;
+  check_in: string | null;
+  check_out: string | null;
+  status: 'present' | 'absent' | 'half_day' | 'late' | 'holiday' | 'on_leave';
+  overtime_hours: number;
+  remarks: string | null;
+}
+
+export interface LeaveType {
+  id: number;
+  name: string;
+  default_days_per_year: number;
+  is_paid: number;
+}
+
+export interface LeaveBalance {
+  id: number;
+  employee_id: number;
+  leave_type_id: number;
+  leave_type_name: string;
+  is_paid: number;
+  leave_year: number;
+  allocated_days: number;
+  used_days: number;
+}
+
+export interface LeaveRequest {
+  id: number;
+  employee_id: number;
+  employee_code: string;
+  first_name: string;
+  last_name: string;
+  leave_type_id: number;
+  leave_type_name: string;
+  is_paid: number;
+  start_date: string;
+  end_date: string;
+  total_days: number;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled';
+  created_at: string;
+}
+
+export interface PayrollRecord {
+  id: number;
+  employee_id: number;
+  employee_code: string;
+  first_name: string;
+  last_name: string;
+  department_name: string;
+  designation_title: string;
+  pay_month: number;
+  pay_year: number;
+  working_days: number;
+  unpaid_leave_days: number;
+  basic_salary: number;
+  total_allowances: number;
+  overtime_pay: number;
+  total_bonuses: number;
+  gross_salary: number;
+  tax_deduction: number;
+  unpaid_leave_deduction: number;
+  other_deductions: number;
+  net_salary: number;
+  status: 'draft' | 'finalized' | 'paid';
+  payslip_id: number | null;
+  payslip_number: string | null;
+}
+
+export interface PayslipDetail extends PayrollRecord {
+  payslip_id: number;
+  payslip_number: string;
+  generated_at: string;
+  bank_name: string;
+  bank_account_number: string;
+}
+
+export interface AuditLog {
+  id: number;
+  user_id: number | null;
+  actor_email: string;
+  action: string;
+  entity_name: string;
+  entity_id: number | null;
+  details: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface UpdateStatusPayload {
+  state: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'dev-disabled' | 'error';
+  version?: string;
+  releaseDate?: string;
+  releaseNotes?: string;
+  percent?: number;
+  bytesPerSecond?: number;
+  transferred?: number;
+  total?: number;
+  message?: string;
+}
+
+declare global {
+  interface Window {
+    electronAPI?: {
+      isElectron: boolean;
+      getAppVersion: () => Promise<string>;
+      checkForUpdates: () => Promise<unknown>;
+      downloadUpdate: () => Promise<unknown>;
+      quitAndInstall: () => Promise<void>;
+      onUpdateStatus: (cb: (status: UpdateStatusPayload) => void) => () => void;
+      savePdfFile: (
+        filename: string,
+        arrayBuffer: ArrayBuffer
+      ) => Promise<{ saved: boolean; canceled?: boolean; filePath?: string }>;
+    };
+  }
+}
