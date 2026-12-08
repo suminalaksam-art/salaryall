@@ -84,9 +84,35 @@ function createMainWindow() {
     },
   });
 
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+    if (errorCode === -3) return; // Ignore aborted navigations
+    const fallbackHtml = `
+      <!doctype html>
+      <html>
+        <body style="font-family: system-ui, sans-serif; padding: 32px; color: #0f172a; background: #f8fafc;">
+          <h2 style="margin: 0 0 8px;">Unable to load SalaryAll interface</h2>
+          <p style="margin: 0 0 12px; color: #475569; font-size: 14px;">${errorDescription} (${errorCode})</p>
+          <code style="display: block; padding: 10px; background: #e2e8f0; border-radius: 6px; font-size: 12px;">${validatedURL}</code>
+        </body>
+      </html>`;
+    mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(fallbackHtml)}`);
+  });
+
   if (app.isPackaged) {
     const indexPath = path.join(__dirname, 'dist-frontend', 'index.html');
-    mainWindow.loadFile(indexPath);
+    if (fs.existsSync(indexPath)) {
+      mainWindow.loadFile(indexPath);
+    } else {
+      const missingHtml = `
+        <!doctype html>
+        <html>
+          <body style="font-family: system-ui, sans-serif; padding: 32px; color: #0f172a; background: #f8fafc;">
+            <h2 style="margin: 0 0 8px;">Frontend bundle missing</h2>
+            <p style="margin: 0; color: #475569; font-size: 14px;">Expected file at: ${indexPath}</p>
+          </body>
+        </html>`;
+      mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(missingHtml)}`);
+    }
   } else {
     const devUrl = process.env.ELECTRON_START_URL || 'http://localhost:3000';
     mainWindow.loadURL(devUrl);

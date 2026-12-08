@@ -7,6 +7,7 @@ interface AuthContextValue {
   needsAdminSetup: boolean;
   storageMode: string;
   loading: boolean;
+  connectionError: string | null;
   refreshSetupStatus: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
   bootstrapAdmin: (payload: {
@@ -25,17 +26,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [needsAdminSetup, setNeedsAdminSetup] = useState(false);
   const [storageMode, setStorageMode] = useState('mysql');
   const [loading, setLoading] = useState(true);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
 
   const refreshSetupStatus = useCallback(async () => {
     setLoading(true);
+    setConnectionError(null);
     try {
       const res = await api.get<{ needsAdminSetup: boolean; storageMode: string }>(
         '/auth/setup-status'
       );
       setNeedsAdminSetup(Boolean(res.data.needsAdminSetup));
       setStorageMode(res.data.storageMode || 'mysql');
-    } catch {
-      // Keep current state if server URL is temporarily unreachable
+    } catch (err) {
+      setConnectionError(
+        extractErrorMessage(err, 'Cannot reach the payroll backend API server.')
+      );
     } finally {
       setLoading(false);
     }
@@ -54,6 +59,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setAuthToken(res.data.token);
       setUser(res.data.user);
       setNeedsAdminSetup(false);
+      setConnectionError(null);
     } catch (err) {
       throw new Error(extractErrorMessage(err, 'Invalid credentials'));
     }
@@ -73,6 +79,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setAuthToken(res.data.token);
       setUser(res.data.user);
       setNeedsAdminSetup(false);
+      setConnectionError(null);
     } catch (err) {
       throw new Error(extractErrorMessage(err, 'Unable to initialize admin account'));
     }
@@ -90,6 +97,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         needsAdminSetup,
         storageMode,
         loading,
+        connectionError,
         refreshSetupStatus,
         login,
         bootstrapAdmin,

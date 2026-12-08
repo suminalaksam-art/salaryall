@@ -1,12 +1,19 @@
 import React, { useState } from 'react';
-import { Lock, Server, ShieldCheck, X } from 'lucide-react';
+import { AlertTriangle, Lock, RefreshCw, Server, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useUpdates } from '../../context/UpdateContext';
 import { getConfiguredServerUrl, setConfiguredServerUrl } from '../../services/api';
 
 export const LoginPage: React.FC = () => {
-  const { needsAdminSetup, storageMode, loading, login, bootstrapAdmin, refreshSetupStatus } =
-    useAuth();
+  const {
+    needsAdminSetup,
+    storageMode,
+    loading,
+    connectionError,
+    login,
+    bootstrapAdmin,
+    refreshSetupStatus,
+  } = useAuth();
   const { appVersion } = useUpdates();
 
   const [email, setEmail] = useState('');
@@ -75,7 +82,43 @@ export const LoginPage: React.FC = () => {
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-            {needsAdminSetup ? (
+            {connectionError ? (
+              <div className="rounded-md border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
+                <div className="flex items-center gap-1.5 font-semibold">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
+                  Backend Server Unreachable
+                </div>
+                <p className="mt-1 text-amber-800">
+                  Could not connect to{' '}
+                  <span className="font-mono font-medium">
+                    {getConfiguredServerUrl() || 'local API'}
+                  </span>
+                  . Start your backend Express server or click Server above to point to your LAN/VPS
+                  API URL.
+                </p>
+                <div className="mt-2.5 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => refreshSetupStatus()}
+                    className="inline-flex items-center gap-1 rounded border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-100"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    Retry Connection
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setServerUrlInput(getConfiguredServerUrl());
+                      setServerModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1 rounded bg-amber-800 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-amber-900"
+                  >
+                    <Server className="h-3 w-3" />
+                    Configure Server
+                  </button>
+                </div>
+              </div>
+            ) : needsAdminSetup ? (
               <div className="rounded-md border border-teal-200 bg-teal-50 p-3.5 text-xs text-teal-950">
                 <div className="flex items-center gap-1.5 font-semibold">
                   <ShieldCheck className="h-4 w-4 text-teal-800" />

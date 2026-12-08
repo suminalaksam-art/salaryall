@@ -31,8 +31,14 @@ export function createApiApp({ mountStandaloneRoot = false } = {}) {
     '/api',
     cors({
       origin(origin, callback) {
-        // Allow same-origin/desktop Electron requests (no Origin) or configured origins
-        if (!origin || allowedOrigins.includes(origin) || origin.endsWith('.run.app')) {
+        // Allow same-origin/desktop Electron requests (no Origin, 'null' from file://, or file://) or configured origins
+        if (
+          !origin ||
+          origin === 'null' ||
+          origin.startsWith('file://') ||
+          allowedOrigins.includes(origin) ||
+          origin.endsWith('.run.app')
+        ) {
           return callback(null, true);
         }
         return callback(new Error('Origin not permitted by CORS'));
