@@ -32,12 +32,15 @@ Install dependencies inside `backend/`, `frontend/`, and `desktop/`, then run:
 npx concurrently "npm run backend:dev" "npm run frontend:dev" "npx wait-on http://localhost:5173 && ELECTRON_START_URL=http://localhost:5173 npm run desktop:dev"
 ```
 
-### 4. Automated GitHub Release (CI/CD + Auto-Updater)
-1. Update `desktop/package.json` `build.publish` with your GitHub `owner` and `repo`.
+### 4. Automated GitHub Releases (Windows, Linux & macOS After Every Commit)
+1. Verify `desktop/package.json` `build.publish` points to your GitHub `owner` and `repo`.
 2. In your GitHub repository, enable **Settings → Actions → General → Read and write permissions**.
-3. Tag and push a semantic release:
+3. Every push to `main`/`master` (and every `v*.*.*` tag push) automatically builds:
+   - **Windows**: `.exe` NSIS installer + `latest.yml`
+   - **Linux**: `.AppImage` and `.deb` + `latest-linux.yml`
+   - **macOS**: `.dmg` and `.zip` (`x64` & `arm64`) + `latest-mac.yml`
+4. Download the installers directly from **GitHub → Releases → Latest** (or from the **Actions** workflow artifacts on any commit). For a versioned release tag:
 ```bash
 git tag v1.0.0
 git push origin v1.0.0
 ```
-GitHub Actions will build `frontend/dist`, bundle it into `desktop/`, generate the Windows NSIS `.exe`, `.blockmap`, and `latest.yml`, and publish them to GitHub Releases for `electron-updater`.

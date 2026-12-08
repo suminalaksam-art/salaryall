@@ -1,6 +1,8 @@
 import React from 'react';
-import { ArrowDownToLine, CheckCircle2, RefreshCw, RotateCw, X } from 'lucide-react';
+import { ArrowDownToLine, CheckCircle2, ExternalLink, RefreshCw, RotateCw, X } from 'lucide-react';
 import { useUpdates } from '../context/UpdateContext';
+
+const RELEASES_URL = 'https://github.com/suminalaksam-art/salaryall/releases/latest';
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 MB';
@@ -70,7 +72,7 @@ export const UpdateCenterModal: React.FC = () => {
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
           <div>
             <h2 id="update-modal-title" className="text-base font-semibold text-slate-900">
-              Desktop Release & Updater
+              Desktop Release & Installers
             </h2>
             <p className="font-mono text-xs text-slate-500">Installed Version: v{appVersion}</p>
           </div>
@@ -93,7 +95,7 @@ export const UpdateCenterModal: React.FC = () => {
               {status.state === 'not-available' && 'Application is up to date'}
               {status.state === 'downloading' && 'Downloading Installer Package...'}
               {status.state === 'downloaded' && `v${status.version} Ready to Install`}
-              {status.state === 'dev-disabled' && 'Web / Dev Mode'}
+              {status.state === 'dev-disabled' && 'Web / Preview Mode'}
               {status.state === 'error' && 'Update Check Error'}
             </div>
             <p className="mt-1 text-xs text-slate-600">
@@ -125,6 +127,45 @@ export const UpdateCenterModal: React.FC = () => {
               </div>
             </div>
           )}
+
+          <div className="rounded-md border border-slate-200 bg-white p-4">
+            <div className="text-xs font-semibold text-slate-900">
+              Download Desktop Installers (GitHub Releases)
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              Built automatically after every commit to <span className="font-mono">main</span> for
+              Windows, Linux, and macOS.
+            </p>
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              <a
+                href={RELEASES_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-1 rounded border border-slate-300 px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Windows .exe
+                <ExternalLink className="h-3 w-3 text-slate-400" />
+              </a>
+              <a
+                href={RELEASES_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-1 rounded border border-slate-300 px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Linux .AppImage
+                <ExternalLink className="h-3 w-3 text-slate-400" />
+              </a>
+              <a
+                href={RELEASES_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-1 rounded border border-slate-300 px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                macOS .dmg
+                <ExternalLink className="h-3 w-3 text-slate-400" />
+              </a>
+            </div>
+          </div>
         </div>
 
         <div className="flex items-center justify-end gap-2.5 border-t border-slate-200 px-5 py-4">

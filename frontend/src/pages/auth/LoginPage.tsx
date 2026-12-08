@@ -167,9 +167,21 @@ export const LoginPage: React.FC = () => {
                   : 'Sign In'}
             </button>
 
-            <div className="pt-2 text-center text-[11px] text-slate-500">
-              Mode: {storageMode === 'mysql' ? 'MySQL 8.0 Server' : 'Preview Relational Store'} ·{' '}
-              {getConfiguredServerUrl() || 'Local Integrated API'}
+            <div className="space-y-1.5 pt-2 text-center text-[11px] text-slate-500">
+              <div>
+                Mode: {storageMode === 'mysql' ? 'MySQL 8.0 Server' : 'Preview Relational Store'} ·{' '}
+                {getConfiguredServerUrl() || 'Local Integrated API'}
+              </div>
+              <div>
+                <a
+                  href="https://github.com/suminalaksam-art/salaryall/releases/latest"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-teal-800 hover:underline"
+                >
+                  Download Desktop Installers (Windows · Linux · macOS)
+                </a>
+              </div>
             </div>
           </form>
         )}
