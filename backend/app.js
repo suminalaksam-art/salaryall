@@ -13,6 +13,7 @@ const __dirname = path.dirname(__filename);
 
 export function createApiApp({ mountStandaloneRoot = false } = {}) {
   const app = express();
+  app.set('trust proxy', 1);
 
   const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:3000,http://localhost:5173')
     .split(',')
