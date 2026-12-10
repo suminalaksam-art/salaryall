@@ -53,7 +53,7 @@ export const AdminDashboardPage: React.FC = () => {
     return (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[1, 2, 3, 4].map((i) => (
-          <div key={i} className="h-28 animate-pulse rounded-lg border border-slate-200 bg-white" />
+          <div key={i} className="surface-card h-28 animate-pulse rounded-2xl" />
         ))}
       </div>
     );
@@ -61,7 +61,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   if (error || !data) {
     return (
-      <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+      <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
         {error || 'No analytics data available'}
       </div>
     );
@@ -74,47 +74,71 @@ export const AdminDashboardPage: React.FC = () => {
       <QuickSummary />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="rounded-lg border border-slate-200 bg-white p-5 lg:col-span-7">
-          <h2 className="text-sm font-semibold text-slate-900">Monthly Payroll Trend</h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Gross compensation vs. net take-home disbursement across cycles
-          </p>
-          <div className="mt-4 h-72 w-full">
+        <div className="surface-card rounded-2xl p-6 lg:col-span-7">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-sm font-semibold text-zinc-950">
+                Monthly Payroll Trend
+              </h2>
+              <p className="mt-0.5 text-xs text-zinc-500">
+                Gross compensation vs. net take-home disbursement across cycles
+              </p>
+            </div>
+            <div className="flex items-center gap-4 text-xs text-zinc-600">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-sm bg-zinc-900" aria-hidden="true" />
+                Gross
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-sm bg-[#FF6B35]" aria-hidden="true" />
+                Net
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-5 h-72 w-full">
             {monthlyTrend.length === 0 ? (
-              <div className="flex h-full items-center justify-center text-sm text-slate-500">
+              <div className="flex h-full items-center justify-center rounded-xl bg-[#FAF8F5] text-sm text-zinc-500">
                 Generate a payroll run to view monthly trends.
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={monthlyTrend}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                  <XAxis dataKey="period" tick={{ fontSize: 12, fill: '#64748B' }} />
-                  <YAxis tick={{ fontSize: 12, fill: '#64748B' }} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#ECE8E1" />
+                  <XAxis dataKey="period" tick={{ fontSize: 12, fill: '#71717A' }} />
+                  <YAxis tick={{ fontSize: 12, fill: '#71717A' }} />
                   <Tooltip
                     formatter={(val: unknown) => formatMoney(Number(val))}
-                    contentStyle={{ borderColor: '#E2E8F0', fontSize: '12px' }}
+                    contentStyle={{
+                      borderColor: '#E5E2DC',
+                      borderRadius: '12px',
+                      fontSize: '12px',
+                      boxShadow: '0 8px 24px -10px rgba(24,24,27,0.12)',
+                    }}
                   />
-                  <Bar dataKey="gross" name="Gross Payroll" fill="#0F172A" radius={[3, 3, 0, 0]} />
-                  <Bar dataKey="net" name="Net Disbursed" fill="#0F766E" radius={[3, 3, 0, 0]} />
+                  <Bar dataKey="gross" name="Gross Payroll" fill="#18181B" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="net" name="Net Disbursed" fill="#FF6B35" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             )}
           </div>
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-5 lg:col-span-5">
-          <h2 className="text-sm font-semibold text-slate-900">Department Monthly Commitment</h2>
-          <p className="mt-0.5 text-xs text-slate-500">
+        <div className="surface-card rounded-2xl p-6 lg:col-span-5">
+          <h2 className="font-display text-sm font-semibold text-zinc-950">
+            Department Monthly Commitment
+          </h2>
+          <p className="mt-0.5 text-xs text-zinc-500">
             Active base + allowance run-rate by department
           </p>
-          <div className="mt-4 divide-y divide-slate-200">
+          <div className="mt-4 divide-y divide-[#ECE8E1]">
             {deptBreakdown.map((dept) => (
               <div key={dept.department} className="flex items-center justify-between py-3 text-sm">
                 <div>
-                  <div className="font-medium text-slate-900">{dept.department}</div>
-                  <div className="text-xs text-slate-500">{dept.headcount} active staff</div>
+                  <div className="font-medium text-zinc-950">{dept.department}</div>
+                  <div className="text-xs text-zinc-500">{dept.headcount} active staff</div>
                 </div>
-                <div className="font-mono font-semibold text-slate-900">
+                <div className="font-mono font-semibold text-zinc-950">
                   {formatMoney(dept.monthlyCommitment)}
                 </div>
               </div>

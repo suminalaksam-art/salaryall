@@ -114,7 +114,7 @@ export const QuickSummary: React.FC = () => {
         {[1, 2, 3, 4].map((slot) => (
           <div
             key={slot}
-            className="h-[106px] animate-pulse rounded-lg border border-slate-200 bg-white"
+            className="surface-card h-[108px] animate-pulse rounded-2xl"
           />
         ))}
       </div>
@@ -123,48 +123,51 @@ export const QuickSummary: React.FC = () => {
 
   if (error || !summary) {
     return (
-      <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+      <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
         {error || 'Quick summary unavailable.'}
       </div>
     );
   }
 
   return (
-    <section aria-label="Quick Summary" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      <div className="rounded-lg border border-slate-200 bg-white p-5">
-        <div className="text-xs font-medium text-slate-500">Total Employees</div>
-        <div className="font-mono mt-2 text-2xl font-semibold text-slate-900">
+    <section
+      aria-label="Quick Summary"
+      className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+    >
+      <div className="surface-card rounded-2xl p-5">
+        <div className="text-xs font-medium text-zinc-500">Total Employees</div>
+        <div className="font-mono mt-2 text-2xl font-semibold text-zinc-950">
           {summary.totalEmployees}
         </div>
-        <div className="mt-1 text-xs text-slate-500">
+        <div className="mt-1 text-xs text-zinc-500">
           {summary.activeEmployees} active in current roster
         </div>
       </div>
 
-      <div className="rounded-lg border border-slate-200 bg-white p-5">
-        <div className="text-xs font-medium text-slate-500">Active Payroll Runs</div>
-        <div className="font-mono mt-2 text-2xl font-semibold text-slate-900">
+      <div className="surface-card rounded-2xl p-5">
+        <div className="text-xs font-medium text-zinc-500">Active Payroll Runs</div>
+        <div className="font-mono mt-2 text-2xl font-semibold text-zinc-950">
           {summary.activePayrollRuns}
         </div>
-        <div className="mt-1 text-xs text-slate-500">
+        <div className="mt-1 text-xs text-zinc-500">
           {summary.totalPayrollRuns} total pay cycles recorded
         </div>
       </div>
 
-      <div className="rounded-lg border border-slate-200 bg-white p-5">
-        <div className="text-xs font-medium text-slate-500">Pending Leave Requests</div>
-        <div className="font-mono mt-2 text-2xl font-semibold text-amber-700">
+      <div className="surface-card rounded-2xl p-5">
+        <div className="text-xs font-medium text-zinc-500">Pending Leave Requests</div>
+        <div className="font-mono mt-2 text-2xl font-semibold text-[#C94518]">
           {summary.pendingLeaveRequests}
         </div>
-        <div className="mt-1 text-xs text-slate-500">Awaiting administrator review</div>
+        <div className="mt-1 text-xs text-zinc-500">Awaiting administrator review</div>
       </div>
 
-      <div className="rounded-lg border border-slate-200 bg-white p-5">
-        <div className="text-xs font-medium text-slate-500">Total Monthly Expenses</div>
-        <div className="font-mono mt-2 text-2xl font-semibold text-teal-800">
+      <div className="surface-card rounded-2xl bg-gradient-to-br from-white to-[#FFF8F2] p-5">
+        <div className="text-xs font-medium text-zinc-600">Total Monthly Expenses</div>
+        <div className="font-mono mt-2 text-2xl font-semibold text-[#C94518]">
           {formatMoney(summary.totalMonthlyExpenses)}
         </div>
-        <div className="mt-1 text-xs text-slate-500">{summary.expensePeriodLabel}</div>
+        <div className="mt-1 text-xs text-zinc-500">{summary.expensePeriodLabel}</div>
       </div>
     </section>
   );

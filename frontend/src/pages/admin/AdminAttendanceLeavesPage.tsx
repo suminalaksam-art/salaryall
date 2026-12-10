@@ -75,29 +75,29 @@ export const AdminAttendanceLeavesPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {error && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">
           {error}
         </div>
       )}
       {notice && (
-        <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800">
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800">
           {notice}
         </div>
       )}
 
       {/* Leave Requests */}
-      <div className="rounded-lg border border-slate-200 bg-white">
-        <div className="border-b border-slate-200 px-5 py-4">
-          <h2 className="text-sm font-semibold text-slate-900">Leave Requests Queue</h2>
-          <p className="text-xs text-slate-500">
-            Approving deducts leave_balances inside a transaction; unpaid approved leaves feed into
+      <div className="surface-card overflow-hidden rounded-2xl">
+        <div className="border-b border-[#E5E2DC] px-5 py-4">
+          <h2 className="font-display text-sm font-semibold text-zinc-950">Leave Requests Queue</h2>
+          <p className="text-xs text-zinc-500">
+            Approving deducts leave balances inside a transaction; unpaid approved leaves feed into
             LOP payroll deductions.
           </p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+              <tr className="border-b border-[#E5E2DC] bg-[#FAF8F5] text-xs font-medium text-zinc-500">
                 <th className="px-5 py-2.5">Employee</th>
                 <th className="px-4 py-2.5">Leave Type</th>
                 <th className="px-4 py-2.5">Dates</th>
@@ -106,29 +106,29 @@ export const AdminAttendanceLeavesPage: React.FC = () => {
                 <th className="px-5 py-2.5 text-right">Decision</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-[#ECE8E1]">
               {leaves.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-6 text-center text-sm text-slate-500">
+                  <td colSpan={6} className="px-5 py-6 text-center text-sm text-zinc-500">
                     No leave requests submitted.
                   </td>
                 </tr>
               ) : (
                 leaves.map((lv) => (
-                  <tr key={lv.id}>
+                  <tr key={lv.id} className="transition-colors hover:bg-[#FFF8F2]/60">
                     <td className="px-5 py-3">
-                      <div className="font-medium text-slate-900">
+                      <div className="font-medium text-zinc-950">
                         {lv.first_name} {lv.last_name}
                       </div>
-                      <div className="text-xs text-slate-500">{lv.reason}</div>
+                      <div className="text-xs text-zinc-500">{lv.reason}</div>
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-700">
+                    <td className="px-4 py-3 text-xs text-zinc-700">
                       {lv.leave_type_name} {lv.is_paid ? '' : '(Unpaid LOP)'}
                     </td>
-                    <td className="font-mono px-4 py-3 text-xs text-slate-600">
+                    <td className="font-mono px-4 py-3 text-xs text-zinc-600">
                       {lv.start_date} → {lv.end_date}
                     </td>
-                    <td className="font-mono px-4 py-3 text-right text-xs font-medium">
+                    <td className="font-mono px-4 py-3 text-right text-xs font-medium text-zinc-950">
                       {lv.total_days}
                     </td>
                     <td className="px-4 py-3">
@@ -140,7 +140,7 @@ export const AdminAttendanceLeavesPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleReviewLeave(lv.id, 'approved')}
-                            className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-800"
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-emerald-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-800"
                           >
                             <Check className="h-3 w-3" />
                             Approve
@@ -148,14 +148,14 @@ export const AdminAttendanceLeavesPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleReviewLeave(lv.id, 'rejected')}
-                            className="inline-flex items-center gap-1 rounded border border-red-300 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-red-300 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
                           >
                             <X className="h-3 w-3" />
                             Reject
                           </button>
                         </div>
                       ) : (
-                        <span className="text-xs text-slate-400">Reviewed</span>
+                        <span className="text-xs text-zinc-400">Reviewed</span>
                       )}
                     </td>
                   </tr>
@@ -170,15 +170,17 @@ export const AdminAttendanceLeavesPage: React.FC = () => {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <form
           onSubmit={handleMarkAttendance}
-          className="space-y-3 rounded-lg border border-slate-200 bg-white p-5 lg:col-span-4"
+          className="surface-card space-y-3 rounded-2xl p-5 lg:col-span-4"
         >
-          <h2 className="text-sm font-semibold text-slate-900">Record Attendance & Overtime</h2>
+          <h2 className="font-display text-sm font-semibold text-zinc-950">
+            Record Attendance &amp; Overtime
+          </h2>
           <div>
-            <label className="mb-1 block text-xs text-slate-600">Employee</label>
+            <label className="mb-1 block text-xs text-zinc-600">Employee</label>
             <select
               value={attForm.employeeId}
               onChange={(e) => setAttForm({ ...attForm, employeeId: e.target.value })}
-              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs"
+              className="input-modern w-full rounded-xl px-3 py-2 text-xs"
             >
               {employees.map((e) => (
                 <option key={e.id} value={e.id}>
@@ -189,20 +191,20 @@ export const AdminAttendanceLeavesPage: React.FC = () => {
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="mb-1 block text-xs text-slate-600">Date</label>
+              <label className="mb-1 block text-xs text-zinc-600">Date</label>
               <input
                 type="date"
                 value={attForm.attendanceDate}
                 onChange={(e) => setAttForm({ ...attForm, attendanceDate: e.target.value })}
-                className="font-mono w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs"
+                className="input-modern font-mono w-full rounded-xl px-2.5 py-1.5 text-xs"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-600">Status</label>
+              <label className="mb-1 block text-xs text-zinc-600">Status</label>
               <select
                 value={attForm.status}
                 onChange={(e) => setAttForm({ ...attForm, status: e.target.value })}
-                className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                className="input-modern w-full rounded-xl px-2.5 py-1.5 text-xs"
               >
                 <option value="present">Present</option>
                 <option value="late">Late</option>
@@ -214,51 +216,53 @@ export const AdminAttendanceLeavesPage: React.FC = () => {
           </div>
           <div className="grid grid-cols-3 gap-2">
             <div>
-              <label className="mb-1 block text-xs text-slate-600">In</label>
+              <label className="mb-1 block text-xs text-zinc-600">In</label>
               <input
                 type="time"
                 value={attForm.checkIn}
                 onChange={(e) => setAttForm({ ...attForm, checkIn: e.target.value })}
-                className="font-mono w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs"
+                className="input-modern font-mono w-full rounded-xl px-2 py-1.5 text-xs"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-600">Out</label>
+              <label className="mb-1 block text-xs text-zinc-600">Out</label>
               <input
                 type="time"
                 value={attForm.checkOut}
                 onChange={(e) => setAttForm({ ...attForm, checkOut: e.target.value })}
-                className="font-mono w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs"
+                className="input-modern font-mono w-full rounded-xl px-2 py-1.5 text-xs"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-600">OT Hours</label>
+              <label className="mb-1 block text-xs text-zinc-600">OT Hours</label>
               <input
                 type="number"
                 step="0.5"
                 min="0"
                 value={attForm.overtimeHours}
                 onChange={(e) => setAttForm({ ...attForm, overtimeHours: e.target.value })}
-                className="font-mono w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs"
+                className="input-modern font-mono w-full rounded-xl px-2 py-1.5 text-xs"
               />
             </div>
           </div>
           <button
             type="submit"
-            className="w-full rounded-md bg-teal-800 px-4 py-2 text-xs font-medium text-white hover:bg-teal-900"
+            className="w-full whitespace-nowrap rounded-xl bg-[#FF6B35] px-4 py-2 text-xs font-semibold text-white hover:bg-[#FE6733]"
           >
             Save Attendance Entry
           </button>
         </form>
 
-        <div className="rounded-lg border border-slate-200 bg-white lg:col-span-8">
-          <div className="border-b border-slate-200 px-5 py-4">
-            <h2 className="text-sm font-semibold text-slate-900">Recent Attendance Log</h2>
+        <div className="surface-card overflow-hidden rounded-2xl lg:col-span-8">
+          <div className="border-b border-[#E5E2DC] px-5 py-4">
+            <h2 className="font-display text-sm font-semibold text-zinc-950">
+              Recent Attendance Log
+            </h2>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                <tr className="border-b border-[#E5E2DC] bg-[#FAF8F5] text-xs font-medium text-zinc-500">
                   <th className="px-4 py-2.5">Date</th>
                   <th className="px-4 py-2.5">Employee</th>
                   <th className="px-4 py-2.5">Check In / Out</th>
@@ -266,26 +270,34 @@ export const AdminAttendanceLeavesPage: React.FC = () => {
                   <th className="px-4 py-2.5">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
-                {attendance.map((a) => (
-                  <tr key={a.id}>
-                    <td className="font-mono px-4 py-2.5 text-xs text-slate-600">
-                      {a.attendance_date}
-                    </td>
-                    <td className="px-4 py-2.5 text-xs font-medium text-slate-900">
-                      {a.first_name} {a.last_name}
-                    </td>
-                    <td className="font-mono px-4 py-2.5 text-xs text-slate-600">
-                      {a.check_in || '--'} – {a.check_out || '--'}
-                    </td>
-                    <td className="font-mono px-4 py-2.5 text-right text-xs">
-                      {Number(a.overtime_hours).toFixed(1)}h
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <StatusBadge status={a.status} />
+              <tbody className="divide-y divide-[#ECE8E1]">
+                {attendance.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-6 text-center text-xs text-zinc-500">
+                      No attendance entries recorded yet.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  attendance.map((a) => (
+                    <tr key={a.id} className="transition-colors hover:bg-[#FFF8F2]/60">
+                      <td className="font-mono px-4 py-2.5 text-xs text-zinc-600">
+                        {a.attendance_date}
+                      </td>
+                      <td className="px-4 py-2.5 text-xs font-medium text-zinc-950">
+                        {a.first_name} {a.last_name}
+                      </td>
+                      <td className="font-mono px-4 py-2.5 text-xs text-zinc-600">
+                        {a.check_in || '--'} – {a.check_out || '--'}
+                      </td>
+                      <td className="font-mono px-4 py-2.5 text-right text-xs text-zinc-800">
+                        {Number(a.overtime_hours).toFixed(1)}h
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <StatusBadge status={a.status} />
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
