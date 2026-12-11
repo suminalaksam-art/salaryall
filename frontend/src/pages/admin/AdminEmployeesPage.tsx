@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { DollarSign, Download, Plus, Search, UserCheck, UserX, X } from 'lucide-react';
+import { DollarSign, Download, Eye, EyeOff, Plus, Search, UserCheck, UserX, X } from 'lucide-react';
 import { api, extractErrorMessage, formatMoney } from '../../services/api';
 import { ExportTable } from '../../services/exportTable';
 import { Department, Designation, EmployeeRecord } from '../../types/api';
@@ -15,6 +15,7 @@ export const AdminEmployeesPage: React.FC = () => {
   const [notice, setNotice] = useState('');
 
   const [onboardOpen, setOnboardOpen] = useState(false);
+  const [showInitialPassword, setShowInitialPassword] = useState(false);
   const [salaryTarget, setSalaryTarget] = useState<EmployeeRecord | null>(null);
   const [confirmToggle, setConfirmToggle] = useState<EmployeeRecord | null>(null);
 
@@ -383,7 +384,24 @@ export const AdminEmployeesPage: React.FC = () => {
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-zinc-700">Initial Password (min 8 chars)</label>
-                  <input type="password" minLength={8} required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="input-modern w-full rounded-xl px-3 py-2 text-sm" />
+                  <div className="relative">
+                    <input
+                      type={showInitialPassword ? 'text' : 'password'}
+                      minLength={8}
+                      required
+                      value={form.password}
+                      onChange={(e) => setForm({ ...form, password: e.target.value })}
+                      className="input-modern w-full rounded-xl py-2 pl-3 pr-9 text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowInitialPassword((prev) => !prev)}
+                      className="absolute inset-y-0 right-0 flex items-center pr-2.5 text-zinc-500 hover:text-zinc-900"
+                      aria-label={showInitialPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showInitialPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-zinc-700">Employee Code</label>

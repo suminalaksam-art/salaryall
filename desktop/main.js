@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu } = require('electron');
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
@@ -159,6 +159,7 @@ function createMainWindow() {
     minWidth: 1080,
     minHeight: 720,
     title: 'SalaryAll Payroll',
+    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -166,6 +167,8 @@ function createMainWindow() {
       sandbox: true,
     },
   });
+  mainWindow.setMenuBarVisibility(false);
+  mainWindow.removeMenu();
 
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
     if (errorCode === -3) return;
@@ -203,6 +206,9 @@ function createMainWindow() {
 }
 
 app.whenReady().then(async () => {
+  if (process.platform !== 'darwin') {
+    Menu.setApplicationMenu(null);
+  }
   await startEmbeddedServer();
   configureAutoUpdater();
 
