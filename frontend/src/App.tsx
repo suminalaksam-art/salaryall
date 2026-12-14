@@ -50,7 +50,7 @@ const AuthenticatedApp: React.FC = () => {
   if (user.role === 'admin') {
     return (
       <DashboardLayout navItems={ADMIN_NAV} activeTab={adminTab} onSelectTab={setAdminTab}>
-        {adminTab === 'dashboard' && <AdminDashboardPage />}
+        {adminTab === 'dashboard' && <AdminDashboardPage onNavigateTab={setAdminTab} />}
         {adminTab === 'employees' && <AdminEmployeesPage />}
         {adminTab === 'payroll' && <AdminPayrollPage />}
         {adminTab === 'attendance' && <AdminAttendanceLeavesPage />}
@@ -62,7 +62,7 @@ const AuthenticatedApp: React.FC = () => {
 
   return (
     <DashboardLayout navItems={EMPLOYEE_NAV} activeTab={empTab} onSelectTab={setEmpTab}>
-      <EmployeePortalPage activeTab={empTab} />
+      <EmployeePortalPage activeTab={empTab} onNavigateTab={setEmpTab} />
     </DashboardLayout>
   );
 };
