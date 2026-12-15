@@ -4,21 +4,28 @@ import { HttpError } from '../middleware/errorHandler.js';
 import {
   addBonusOrDeduction,
   adjustDraftPayroll,
+  createSalaryAdvance,
+  deleteSalaryAdvance,
   finalizePayrollRows,
   generateMonthlyPayroll,
   getPayslipById,
   listBonusesAndDeductions,
   listPayrollRuns,
   listPayslips,
+  listSalaryAdvances,
   recordPayment,
+  updateSalaryAdvanceStatus,
 } from '../models/payrollModel.js';
 import { logAudit } from '../services/auditService.js';
-import { streamPayslipPdf } from '../services/pdfService.js';
+import { streamBulkPayslipsPdf, streamPayslipPdf } from '../services/pdfService.js';
 
 const generateSchema = z.object({
   month: z.coerce.number().int().min(1).max(12),
   year: z.coerce.number().int().min(2020).max(2100),
-  workingDays: z.coerce.number().int().min(1).max(31).default(22),
+  bsYear: z.coerce.number().int().min(2075).max(2120).optional(),
+  bsMonth: z.coerce.number().int().min(1).max(12).optional(),
+  workingDays: z.coerce.number().int().min(1).max(31).default(26),
+  includeDashainBonus: z.boolean().default(false),
 });
 
 const adjustSchema = z.object({
@@ -46,6 +53,16 @@ const bonusDeductionSchema = z.object({
   remarks: z.string().max(255).optional(),
 });
 
+const advanceSchema = z.object({
+  employeeId: z.coerce.number().int().positive(),
+  title: z.string().min(2).max(120),
+  advanceType: z.enum(['peski', 'loan']).default('peski'),
+  totalAmount: z.coerce.number().positive(),
+  monthlyInstallment: z.coerce.number().positive(),
+  issueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  remarks: z.string().max(255).optional(),
+});
+
 export async function getPayrolls(req, res, next) {
   try {
     const month = req.query.month ? Number(req.query.month) : null;
@@ -70,7 +87,10 @@ export async function postGeneratePayroll(req, res, next) {
         tx,
         month: parsed.data.month,
         year: parsed.data.year,
+        bsYear: parsed.data.bsYear,
+        bsMonth: parsed.data.bsMonth,
         workingDays: parsed.data.workingDays,
+        includeDashainBonus: parsed.data.includeDashainBonus,
         generatedByUserId: req.user.userId,
       });
 
@@ -81,6 +101,9 @@ export async function postGeneratePayroll(req, res, next) {
         details: {
           month: parsed.data.month,
           year: parsed.data.year,
+          bsYear: parsed.data.bsYear,
+          bsMonth: parsed.data.bsMonth,
+          includeDashainBonus: parsed.data.includeDashainBonus,
           count: ids.length,
         },
         tx,
@@ -190,7 +213,9 @@ export async function postPayment(req, res, next) {
 export async function getPayslips(req, res, next) {
   try {
     const employeeId = req.user.role === 'admin' ? null : req.user.employeeId;
-    const payslips = await listPayslips({ employeeId });
+    const month = req.query.month ? Number(req.query.month) : null;
+    const year = req.query.year ? Number(req.query.year) : null;
+    const payslips = await listPayslips({ employeeId, month, year });
     res.json({ payslips });
   } catch (err) {
     next(err);
@@ -229,6 +254,21 @@ export async function downloadPayslipPdf(req, res, next) {
   }
 }
 
+export async function downloadBulkPayslipsPdf(req, res, next) {
+  try {
+    const month = req.query.month ? Number(req.query.month) : null;
+    const year = req.query.year ? Number(req.query.year) : null;
+    const payslips = await listPayslips({ month, year });
+    if (!payslips.length) {
+      throw new HttpError(404, 'No finalized payslips found for the selected period');
+    }
+    const tag = year && month ? `${year}-${String(month).padStart(2, '0')}` : 'All_Periods';
+    streamBulkPayslipsPdf(res, payslips, `SalaryPayroll_Payslips_${tag}.pdf`);
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function getBonusesDeductions(_req, res, next) {
   try {
     const data = await listBonusesAndDeductions();
@@ -259,6 +299,59 @@ export async function postDeduction(req, res, next) {
     }
     const id = await addBonusOrDeduction({ type: 'deduction', ...parsed.data });
     res.status(201).json({ id });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getAdvances(_req, res, next) {
+  try {
+    const advances = await listSalaryAdvances();
+    res.json({ advances });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function postAdvance(req, res, next) {
+  try {
+    const parsed = advanceSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new HttpError(400, parsed.error.issues[0]?.message || 'Invalid advance payload');
+    }
+    const id = await createSalaryAdvance(parsed.data);
+    await logAudit({
+      userId: req.user.userId,
+      action: 'SALARY_ADVANCE_ISSUED',
+      entityName: 'salary_advances',
+      entityId: id,
+      details: parsed.data,
+    });
+    res.status(201).json({ id });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function patchAdvanceStatus(req, res, next) {
+  try {
+    const id = Number(req.params.id);
+    const status = req.body?.status;
+    if (!['active', 'settled', 'paused'].includes(status)) {
+      throw new HttpError(400, 'Invalid advance status');
+    }
+    await updateSalaryAdvanceStatus(id, status);
+    res.json({ message: 'Advance status updated' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function removeAdvance(req, res, next) {
+  try {
+    const id = Number(req.params.id);
+    await deleteSalaryAdvance(id);
+    res.json({ message: 'Salary advance removed' });
   } catch (err) {
     next(err);
   }

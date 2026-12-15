@@ -1,54 +1,47 @@
 import React from 'react';
-import { Check, Clock, Lock, X } from 'lucide-react';
+import { Check, Clock } from 'lucide-react';
 
 interface StatusBadgeProps {
   status: string;
 }
 
+const STYLES: Record<string, string> = {
+  paid: 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]',
+  approved: 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]',
+  active: 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]',
+  present: 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]',
+  settled: 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]',
+  finalized: 'bg-sky-50 text-sky-800 border-sky-200',
+  pending: 'bg-amber-50 text-amber-800 border-amber-200',
+  draft: 'bg-slate-100 text-[#1E293B] border-slate-300',
+  paused: 'bg-slate-100 text-slate-600 border-slate-200',
+  late: 'bg-amber-50 text-amber-800 border-amber-200',
+  half_day: 'bg-amber-50 text-amber-800 border-amber-200',
+  on_leave: 'bg-sky-50 text-sky-700 border-sky-200',
+  rejected: 'bg-red-50 text-red-700 border-red-200',
+  terminated: 'bg-red-50 text-red-700 border-red-200',
+  absent: 'bg-red-50 text-red-700 border-red-200',
+  cancelled: 'bg-slate-100 text-slate-600 border-slate-200',
+};
+
 export const StatusBadge: React.FC<StatusBadgeProps> = ({ status }) => {
-  const normalized = String(status).toLowerCase();
-
-  if (
-    normalized === 'paid' ||
-    normalized === 'approved' ||
-    normalized === 'active' ||
-    normalized === 'present'
-  ) {
-    return (
-      <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 whitespace-nowrap">
-        <Check className="h-3.5 w-3.5 text-emerald-600" />
-        <span className="capitalize">{normalized.replace('_', ' ')}</span>
-      </span>
-    );
-  }
-
-  if (normalized === 'finalized') {
-    return (
-      <span className="inline-flex items-center gap-1 text-xs font-medium text-[#C94518] whitespace-nowrap">
-        <Lock className="h-3.5 w-3.5 text-[#FF6B35]" />
-        <span>Finalized</span>
-      </span>
-    );
-  }
-
-  if (
-    normalized === 'rejected' ||
-    normalized === 'terminated' ||
-    normalized === 'absent' ||
-    normalized === 'cancelled'
-  ) {
-    return (
-      <span className="inline-flex items-center gap-1 text-xs font-medium text-red-700 whitespace-nowrap">
-        <X className="h-3.5 w-3.5 text-red-600" />
-        <span className="capitalize">{normalized.replace('_', ' ')}</span>
-      </span>
-    );
-  }
+  const key = (status || '').toLowerCase();
+  const cls = STYLES[key] || 'bg-slate-100 text-slate-700 border-slate-200';
+  const isSuccess =
+    key === 'paid' || key === 'approved' || key === 'active' || key === 'present' || key === 'settled';
+  const isPending = key === 'pending' || key === 'draft';
 
   return (
-    <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-800 whitespace-nowrap">
-      <Clock className="h-3.5 w-3.5 text-amber-600" />
-      <span className="capitalize">{normalized.replace('_', ' ')}</span>
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize whitespace-nowrap ${cls}`}
+    >
+      {isSuccess && (
+        <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#10B981] text-white">
+          <Check className="h-2.5 w-2.5 stroke-[3]" />
+        </span>
+      )}
+      {isPending && <Clock className="h-3 w-3 shrink-0" />}
+      {status.replace('_', ' ')}
     </span>
   );
 };

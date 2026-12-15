@@ -40,7 +40,16 @@ export interface EmployeeRecord {
   department_name: string;
   designation_title: string;
   employment_status: 'active' | 'on_leave' | 'terminated';
+  marital_status: 'single' | 'married';
+  pan_number: string | null;
+  ssf_number: string | null;
+  epf_number: string | null;
+  cit_number: string | null;
+  enroll_ssf: number;
+  enroll_epf: number;
+  cit_monthly_amount: number;
   bank_name: string;
+  bank_branch: string | null;
   bank_account_number: string;
   tax_id_number: string;
   basic_salary: number;
@@ -54,10 +63,53 @@ export interface EmployeeRecord {
 export interface TaxSlab {
   id: number;
   slab_name: string;
+  marital_status: 'single' | 'married';
   min_annual_income: number;
   max_annual_income: number | null;
   tax_rate_percent: number;
   is_active: number;
+}
+
+export interface PayrollSettings {
+  id: number;
+  company_name: string;
+  company_pan: string;
+  company_ssf_code: string;
+  fiscal_year: string;
+  calendar_mode: 'BS' | 'AD';
+  current_bs_year: number;
+  current_bs_month: number;
+  working_days_per_month: number;
+  overtime_multiplier: number;
+  ssf_employee_percent: number;
+  ssf_employer_percent: number;
+  epf_employee_percent: number;
+  epf_employer_percent: number;
+  cit_max_annual_limit: number;
+  dashain_bonus_enabled: number;
+  dashain_bonus_month_bs: number;
+  dashain_bonus_multiplier: number;
+  default_allowance_housing: number;
+  default_allowance_transport: number;
+  default_allowance_medical: number;
+  default_bank_format: string;
+}
+
+export interface SalaryAdvance {
+  id: number;
+  employee_id: number;
+  employee_code: string;
+  first_name: string;
+  last_name: string;
+  department_name: string;
+  title: string;
+  advance_type: 'peski' | 'loan';
+  total_amount: number;
+  monthly_installment: number;
+  remaining_balance: number;
+  issue_date: string;
+  status: 'active' | 'settled' | 'paused';
+  remarks: string | null;
 }
 
 export interface AttendanceRecord {
@@ -115,10 +167,21 @@ export interface PayrollRecord {
   employee_code: string;
   first_name: string;
   last_name: string;
+  pan_number?: string | null;
+  tax_id_number?: string | null;
+  marital_status?: 'single' | 'married';
+  ssf_number?: string | null;
+  epf_number?: string | null;
+  cit_number?: string | null;
+  bank_name?: string | null;
+  bank_branch?: string | null;
+  bank_account_number?: string | null;
   department_name: string;
   designation_title: string;
   pay_month: number;
   pay_year: number;
+  bs_year?: number | null;
+  bs_month?: number | null;
   working_days: number;
   unpaid_leave_days: number;
   basic_salary: number;
@@ -128,11 +191,18 @@ export interface PayrollRecord {
   gross_salary: number;
   tax_deduction: number;
   unpaid_leave_deduction: number;
+  ssf_employee?: number;
+  ssf_employer?: number;
+  epf_employee?: number;
+  epf_employer?: number;
+  cit_deduction?: number;
+  advance_deduction?: number;
   other_deductions: number;
   net_salary: number;
   status: 'draft' | 'finalized' | 'paid';
   payslip_id: number | null;
   payslip_number: string | null;
+  created_at?: string;
 }
 
 export interface PayslipDetail extends PayrollRecord {

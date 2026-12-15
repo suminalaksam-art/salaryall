@@ -1,11 +1,9 @@
--- SQLite Seed Data for SalaryAll Payroll Management System
--- The initial Administrator account is provisioned securely on first launch
--- via the Setup Admin screen (POST /api/auth/bootstrap-admin) or ADMIN_INITIAL_PASSWORD env var.
+-- SQLite Seed Data for SalaryPayroll Management System (Nepal Compliance Ready)
 
 INSERT OR IGNORE INTO departments (name, description) VALUES
   ('Engineering', 'Software architecture, platform engineering, and infrastructure'),
   ('Product', 'Product management, UX research, and interface design'),
-  ('Finance', 'Corporate accounting, treasury, and payroll compliance'),
+  ('Finance', 'Corporate accounting, treasury, and IRD/SSF payroll compliance'),
   ('People Operations', 'Talent acquisition, employee relations, and HR operations'),
   ('Operations', 'Business logistics, facilities, and vendor governance');
 
@@ -21,12 +19,21 @@ INSERT OR IGNORE INTO designations (title, level_order) VALUES
 
 INSERT OR IGNORE INTO leave_types (name, default_days_per_year, is_paid) VALUES
   ('Annual Leave', 18, 1),
-  ('Sick Leave', 10, 1),
+  ('Sick Leave', 12, 1),
   ('Casual Leave', 6, 1),
   ('Unpaid Leave', 30, 0);
 
-INSERT OR IGNORE INTO tax_slabs (slab_name, min_annual_income, max_annual_income, tax_rate_percent, is_active) VALUES
-  ('Exempt Bracket', 0.00, 12000.00, 0.00, 1),
-  ('Standard Bracket', 12000.01, 45000.00, 10.00, 1),
-  ('Middle Bracket', 45000.01, 95000.00, 20.00, 1),
-  ('Executive Bracket', 95000.01, NULL, 30.00, 1);
+INSERT OR IGNORE INTO payroll_settings (id) VALUES (1);
+
+-- Nepal IRD Progressive Annual TDS Slabs (Single & Married)
+INSERT OR IGNORE INTO tax_slabs (slab_name, marital_status, min_annual_income, max_annual_income, tax_rate_percent, is_active) VALUES
+  ('Single · Slab 1 (Social Security 1%)', 'single', 0.00, 500000.00, 1.00, 1),
+  ('Single · Slab 2 (10%)', 'single', 500000.01, 700000.00, 10.00, 1),
+  ('Single · Slab 3 (20%)', 'single', 700000.01, 1000000.00, 20.00, 1),
+  ('Single · Slab 4 (30%)', 'single', 1000000.01, 2000000.00, 30.00, 1),
+  ('Single · Slab 5 (36%)', 'single', 2000000.01, NULL, 36.00, 1),
+  ('Married · Slab 1 (Social Security 1%)', 'married', 0.00, 600000.00, 1.00, 1),
+  ('Married · Slab 2 (10%)', 'married', 600000.01, 800000.00, 10.00, 1),
+  ('Married · Slab 3 (20%)', 'married', 800000.01, 1100000.00, 20.00, 1),
+  ('Married · Slab 4 (30%)', 'married', 1100000.01, 2000000.00, 30.00, 1),
+  ('Married · Slab 5 (36%)', 'married', 2000000.01, NULL, 36.00, 1);

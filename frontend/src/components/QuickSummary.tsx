@@ -135,39 +135,39 @@ export const QuickSummary: React.FC = () => {
       className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
     >
       <div className="surface-card rounded-2xl p-5">
-        <div className="text-xs font-medium text-zinc-500">Total Employees</div>
-        <div className="font-mono mt-2 text-2xl font-semibold text-zinc-950">
+        <div className="text-xs font-medium text-slate-500">Total Employees</div>
+        <div className="font-mono mt-2 text-2xl font-semibold text-[#0F172A]">
           {summary.totalEmployees}
         </div>
-        <div className="mt-1 text-xs text-zinc-500">
+        <div className="mt-1 text-xs text-slate-500">
           {summary.activeEmployees} active in current roster
         </div>
       </div>
 
       <div className="surface-card rounded-2xl p-5">
-        <div className="text-xs font-medium text-zinc-500">Active Payroll Runs</div>
-        <div className="font-mono mt-2 text-2xl font-semibold text-zinc-950">
+        <div className="text-xs font-medium text-slate-500">Active Payroll Runs</div>
+        <div className="font-mono mt-2 text-2xl font-semibold text-[#0F172A]">
           {summary.activePayrollRuns}
         </div>
-        <div className="mt-1 text-xs text-zinc-500">
+        <div className="mt-1 text-xs text-slate-500">
           {summary.totalPayrollRuns} total pay cycles recorded
         </div>
       </div>
 
       <div className="surface-card rounded-2xl p-5">
-        <div className="text-xs font-medium text-zinc-500">Pending Leave Requests</div>
-        <div className="font-mono mt-2 text-2xl font-semibold text-[#C94518]">
+        <div className="text-xs font-medium text-slate-500">Pending Leave Requests</div>
+        <div className="font-mono mt-2 text-2xl font-semibold text-amber-700">
           {summary.pendingLeaveRequests}
         </div>
-        <div className="mt-1 text-xs text-zinc-500">Awaiting administrator review</div>
+        <div className="mt-1 text-xs text-slate-500">Awaiting administrator review</div>
       </div>
 
-      <div className="surface-card rounded-2xl bg-gradient-to-br from-white to-[#FFF8F2] p-5">
-        <div className="text-xs font-medium text-zinc-600">Total Monthly Expenses</div>
-        <div className="font-mono mt-2 text-2xl font-semibold text-[#C94518]">
+      <div className="surface-card rounded-2xl border-[#A7F3D0] bg-gradient-to-br from-white to-[#ECFDF5] p-5">
+        <div className="text-xs font-medium text-slate-600">Total Monthly Expenses</div>
+        <div className="font-mono mt-2 text-2xl font-semibold text-[#047857]">
           {formatMoney(summary.totalMonthlyExpenses)}
         </div>
-        <div className="mt-1 text-xs text-zinc-500">{summary.expensePeriodLabel}</div>
+        <div className="mt-1 text-xs text-slate-500">{summary.expensePeriodLabel}</div>
       </div>
     </section>
   );

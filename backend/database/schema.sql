@@ -1,4 +1,4 @@
--- SalaryAll: Complete SQLite 3 Database Schema (16 Tables)
+-- SalaryPayroll: Complete SQLite 3 Database Schema (18 Tables)
 -- Monetary precision: DECIMAL(12, 2) | Foreign keys enforced via PRAGMA foreign_keys = ON
 
 -- 1. departments
@@ -43,7 +43,16 @@ CREATE TABLE IF NOT EXISTS employees (
   department_id INTEGER NOT NULL,
   designation_id INTEGER NOT NULL,
   employment_status TEXT NOT NULL DEFAULT 'active' CHECK (employment_status IN ('active', 'on_leave', 'terminated')),
+  marital_status TEXT NOT NULL DEFAULT 'single' CHECK (marital_status IN ('single', 'married')),
+  pan_number TEXT NULL,
+  ssf_number TEXT NULL,
+  epf_number TEXT NULL,
+  cit_number TEXT NULL,
+  enroll_ssf INTEGER NOT NULL DEFAULT 1,
+  enroll_epf INTEGER NOT NULL DEFAULT 0,
+  cit_monthly_amount DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
   bank_name TEXT NULL,
+  bank_branch TEXT NULL,
   bank_account_number TEXT NULL,
   tax_id_number TEXT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -115,7 +124,7 @@ CREATE TABLE IF NOT EXISTS salary_structures (
   transport_allowance DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
   medical_allowance DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
   other_allowances DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
-  provident_fund_percent DECIMAL(5, 2) NOT NULL DEFAULT 5.00,
+  provident_fund_percent DECIMAL(5, 2) NOT NULL DEFAULT 10.00,
   effective_from TEXT NOT NULL,
   is_current INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -126,6 +135,7 @@ CREATE TABLE IF NOT EXISTS salary_structures (
 CREATE TABLE IF NOT EXISTS tax_slabs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   slab_name TEXT NOT NULL UNIQUE,
+  marital_status TEXT NOT NULL DEFAULT 'single' CHECK (marital_status IN ('single', 'married')),
   min_annual_income DECIMAL(12, 2) NOT NULL,
   max_annual_income DECIMAL(12, 2) NULL,
   tax_rate_percent DECIMAL(5, 2) NOT NULL,
@@ -138,7 +148,9 @@ CREATE TABLE IF NOT EXISTS payroll (
   employee_id INTEGER NOT NULL,
   pay_month INTEGER NOT NULL,
   pay_year INTEGER NOT NULL,
-  working_days INTEGER NOT NULL DEFAULT 22,
+  bs_year INTEGER NULL,
+  bs_month INTEGER NULL,
+  working_days INTEGER NOT NULL DEFAULT 26,
   unpaid_leave_days DECIMAL(5, 2) NOT NULL DEFAULT 0.00,
   basic_salary DECIMAL(12, 2) NOT NULL,
   total_allowances DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
@@ -147,6 +159,12 @@ CREATE TABLE IF NOT EXISTS payroll (
   gross_salary DECIMAL(12, 2) NOT NULL,
   tax_deduction DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
   unpaid_leave_deduction DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+  ssf_employee DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+  ssf_employer DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+  epf_employee DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+  epf_employer DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+  cit_deduction DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+  advance_deduction DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
   other_deductions DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
   net_salary DECIMAL(12, 2) NOT NULL,
   status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'finalized', 'paid')),
@@ -218,4 +236,47 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   details TEXT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+);
+
+-- 17. payroll_settings (Nepal Fiscal Year, BS Calendar, SSF/EPF/CIT, Dashain Bonus, Bank Format)
+CREATE TABLE IF NOT EXISTS payroll_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  company_name TEXT NOT NULL DEFAULT 'SalaryPayroll Nepal Pvt. Ltd.',
+  company_pan TEXT NOT NULL DEFAULT '601234567',
+  company_ssf_code TEXT NOT NULL DEFAULT 'SSF-NP-00142',
+  fiscal_year TEXT NOT NULL DEFAULT '2083/84',
+  calendar_mode TEXT NOT NULL DEFAULT 'BS' CHECK (calendar_mode IN ('BS', 'AD')),
+  current_bs_year INTEGER NOT NULL DEFAULT 2083,
+  current_bs_month INTEGER NOT NULL DEFAULT 8,
+  working_days_per_month INTEGER NOT NULL DEFAULT 26,
+  overtime_multiplier DECIMAL(4, 2) NOT NULL DEFAULT 1.50,
+  ssf_employee_percent DECIMAL(5, 2) NOT NULL DEFAULT 11.00,
+  ssf_employer_percent DECIMAL(5, 2) NOT NULL DEFAULT 20.00,
+  epf_employee_percent DECIMAL(5, 2) NOT NULL DEFAULT 10.00,
+  epf_employer_percent DECIMAL(5, 2) NOT NULL DEFAULT 10.00,
+  cit_max_annual_limit DECIMAL(12, 2) NOT NULL DEFAULT 300000.00,
+  dashain_bonus_enabled INTEGER NOT NULL DEFAULT 1,
+  dashain_bonus_month_bs INTEGER NOT NULL DEFAULT 6,
+  dashain_bonus_multiplier DECIMAL(4, 2) NOT NULL DEFAULT 1.00,
+  default_allowance_housing DECIMAL(12, 2) NOT NULL DEFAULT 5000.00,
+  default_allowance_transport DECIMAL(12, 2) NOT NULL DEFAULT 2500.00,
+  default_allowance_medical DECIMAL(12, 2) NOT NULL DEFAULT 1500.00,
+  default_bank_format TEXT NOT NULL DEFAULT 'Nepal SBI',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 18. salary_advances (Peski & Staff Loans)
+CREATE TABLE IF NOT EXISTS salary_advances (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  employee_id INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  advance_type TEXT NOT NULL DEFAULT 'peski' CHECK (advance_type IN ('peski', 'loan')),
+  total_amount DECIMAL(12, 2) NOT NULL,
+  monthly_installment DECIMAL(12, 2) NOT NULL,
+  remaining_balance DECIMAL(12, 2) NOT NULL,
+  issue_date TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'settled', 'paused')),
+  remarks TEXT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
 );

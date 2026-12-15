@@ -1,5 +1,18 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { DollarSign, Download, Eye, EyeOff, Plus, Search, UserCheck, UserX, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Building,
+  DollarSign,
+  Download,
+  Edit3,
+  Eye,
+  EyeOff,
+  Plus,
+  Search,
+  ShieldCheck,
+  UserCheck,
+  UserX,
+  X,
+} from 'lucide-react';
 import { api, extractErrorMessage, formatMoney } from '../../services/api';
 import { ExportTable } from '../../services/exportTable';
 import { Department, Designation, EmployeeRecord } from '../../types/api';
@@ -17,6 +30,7 @@ export const AdminEmployeesPage: React.FC = () => {
   const [onboardOpen, setOnboardOpen] = useState(false);
   const [showInitialPassword, setShowInitialPassword] = useState(false);
   const [salaryTarget, setSalaryTarget] = useState<EmployeeRecord | null>(null);
+  const [editTarget, setEditTarget] = useState<EmployeeRecord | null>(null);
   const [confirmToggle, setConfirmToggle] = useState<EmployeeRecord | null>(null);
 
   const [form, setForm] = useState({
@@ -30,14 +44,23 @@ export const AdminEmployeesPage: React.FC = () => {
     hireDate: new Date().toISOString().slice(0, 10),
     departmentId: '1',
     designationId: '2',
-    bankName: '',
+    maritalStatus: 'single' as 'single' | 'married',
+    panNumber: '',
+    ssfNumber: '',
+    epfNumber: '',
+    citNumber: '',
+    enrollSsf: true,
+    enrollEpf: false,
+    citMonthlyAmount: '0',
+    bankName: 'Nepal SBI Bank',
+    bankBranch: 'Kathmandu Main',
     bankAccountNumber: '',
-    basicSalary: '4500',
-    housingAllowance: '800',
-    transportAllowance: '250',
-    medicalAllowance: '200',
+    basicSalary: '45000',
+    housingAllowance: '5000',
+    transportAllowance: '2500',
+    medicalAllowance: '1500',
     otherAllowances: '0',
-    providentFundPercent: '5',
+    providentFundPercent: '10',
   });
 
   const [salaryForm, setSalaryForm] = useState({
@@ -46,8 +69,27 @@ export const AdminEmployeesPage: React.FC = () => {
     transportAllowance: '0',
     medicalAllowance: '0',
     otherAllowances: '0',
-    providentFundPercent: '5',
+    providentFundPercent: '10',
     effectiveFrom: new Date().toISOString().slice(0, 10),
+  });
+
+  const [editForm, setEditForm] = useState({
+    firstName: '',
+    lastName: '',
+    phone: '',
+    departmentId: '1',
+    designationId: '1',
+    maritalStatus: 'single' as 'single' | 'married',
+    panNumber: '',
+    ssfNumber: '',
+    epfNumber: '',
+    citNumber: '',
+    enrollSsf: true,
+    enrollEpf: false,
+    citMonthlyAmount: '0',
+    bankName: '',
+    bankBranch: '',
+    bankAccountNumber: '',
   });
 
   const loadData = useCallback(async () => {
@@ -83,6 +125,11 @@ export const AdminEmployeesPage: React.FC = () => {
       password: '',
       firstName: '',
       lastName: '',
+      panNumber: '',
+      ssfNumber: '',
+      epfNumber: '',
+      citNumber: '',
+      bankAccountNumber: '',
     }));
     setError('');
     setOnboardOpen(true);
@@ -96,6 +143,7 @@ export const AdminEmployeesPage: React.FC = () => {
         ...form,
         departmentId: Number(form.departmentId),
         designationId: Number(form.designationId),
+        citMonthlyAmount: Number(form.citMonthlyAmount || 0),
         basicSalary: Number(form.basicSalary),
         housingAllowance: Number(form.housingAllowance),
         transportAllowance: Number(form.transportAllowance),
@@ -104,10 +152,52 @@ export const AdminEmployeesPage: React.FC = () => {
         providentFundPercent: Number(form.providentFundPercent),
       });
       setOnboardOpen(false);
-      setNotice('Employee onboarded with user login, salary structure, and annual leave balances.');
+      setNotice('Staff profile onboarded with PAN, statutory enrollments, and salary structure.');
       await loadData();
     } catch (err) {
       setError(extractErrorMessage(err, 'Onboarding failed'));
+    }
+  };
+
+  const openEditProfile = (emp: EmployeeRecord) => {
+    setEditTarget(emp);
+    setEditForm({
+      firstName: emp.first_name,
+      lastName: emp.last_name,
+      phone: emp.phone || '',
+      departmentId: String(emp.department_id),
+      designationId: String(emp.designation_id),
+      maritalStatus: emp.marital_status === 'married' ? 'married' : 'single',
+      panNumber: emp.pan_number || emp.tax_id_number || '',
+      ssfNumber: emp.ssf_number || '',
+      epfNumber: emp.epf_number || '',
+      citNumber: emp.cit_number || '',
+      enrollSsf: Number(emp.enroll_ssf ?? 1) === 1,
+      enrollEpf: Number(emp.enroll_epf ?? 0) === 1,
+      citMonthlyAmount: String(emp.cit_monthly_amount || 0),
+      bankName: emp.bank_name || '',
+      bankBranch: emp.bank_branch || '',
+      bankAccountNumber: emp.bank_account_number || '',
+    });
+    setError('');
+  };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    setError('');
+    try {
+      await api.put(`/employees/${editTarget.id}`, {
+        ...editForm,
+        departmentId: Number(editForm.departmentId),
+        designationId: Number(editForm.designationId),
+        citMonthlyAmount: Number(editForm.citMonthlyAmount || 0),
+      });
+      setEditTarget(null);
+      setNotice(`Updated profile & statutory details for ${editForm.firstName} ${editForm.lastName}.`);
+      await loadData();
+    } catch (err) {
+      setError(extractErrorMessage(err, 'Unable to update staff profile'));
     }
   };
 
@@ -167,19 +257,45 @@ export const AdminEmployeesPage: React.FC = () => {
       `${emp.first_name} ${emp.last_name}`.toLowerCase().includes(q) ||
       emp.employee_code.toLowerCase().includes(q) ||
       emp.email.toLowerCase().includes(q) ||
+      (emp.pan_number || '').toLowerCase().includes(q) ||
       emp.department_name.toLowerCase().includes(q)
     );
   });
 
+  const stats = useMemo(() => {
+    const active = employees.filter((e) => e.employment_status === 'active');
+    const ssfCount = active.filter((e) => Number(e.enroll_ssf) === 1).length;
+    const epfOrCitCount = active.filter(
+      (e) => Number(e.enroll_epf) === 1 || Number(e.cit_monthly_amount || 0) > 0
+    ).length;
+    const monthlyGross = active.reduce(
+      (sum, e) =>
+        sum +
+        Number(e.basic_salary || 0) +
+        Number(e.housing_allowance || 0) +
+        Number(e.transport_allowance || 0) +
+        Number(e.medical_allowance || 0) +
+        Number(e.other_allowances || 0),
+      0
+    );
+    return { activeCount: active.length, ssfCount, epfOrCitCount, monthlyGross };
+  }, [employees]);
+
   const handleDownloadCsv = () => {
     ExportTable.toCsv({
-      filename: `salaryall-employees-${new Date().toISOString().slice(0, 10)}.csv`,
+      filename: `salarypayroll-employees-${new Date().toISOString().slice(0, 10)}.csv`,
       columns: [
         { header: 'Employee Code', accessor: (e) => e.employee_code },
         { header: 'Full Name', accessor: (e) => `${e.first_name} ${e.last_name}` },
-        { header: 'Email', accessor: (e) => e.email },
+        { header: 'PAN', accessor: (e) => e.pan_number || e.tax_id_number || '' },
+        { header: 'Marital Status', accessor: (e) => e.marital_status || 'single' },
         { header: 'Department', accessor: (e) => e.department_name },
         { header: 'Designation', accessor: (e) => e.designation_title },
+        { header: 'SSF No', accessor: (e) => e.ssf_number || '' },
+        { header: 'EPF No', accessor: (e) => e.epf_number || '' },
+        { header: 'CIT No', accessor: (e) => e.cit_number || '' },
+        { header: 'Bank Name', accessor: (e) => e.bank_name || '' },
+        { header: 'Bank Account', accessor: (e) => e.bank_account_number || '' },
         { header: 'Basic Salary', accessor: (e) => Number(e.basic_salary || 0).toFixed(2) },
         {
           header: 'Total Allowances',
@@ -191,10 +307,6 @@ export const AdminEmployeesPage: React.FC = () => {
               Number(e.other_allowances || 0)
             ).toFixed(2),
         },
-        {
-          header: 'Provident Fund (%)',
-          accessor: (e) => Number(e.provident_fund_percent || 0).toFixed(2),
-        },
         { header: 'Status', accessor: (e) => e.employment_status },
       ],
       rows: filtered,
@@ -202,25 +314,61 @@ export const AdminEmployeesPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
+      {error && !onboardOpen && (
+        <div className="flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
+          <span>{error}</span>
+          <button type="button" onClick={() => setError('')} aria-label="Dismiss error">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
       {notice && (
-        <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800">
+        <div className="flex items-center justify-between rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-2.5 text-xs font-semibold text-[#047857]">
           <span>{notice}</span>
-          <button type="button" onClick={() => setNotice('')}>
+          <button type="button" onClick={() => setNotice('')} aria-label="Dismiss notice">
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
+      {/* Single-Frame Summary Strip */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="surface-card rounded-2xl px-4 py-3.5">
+          <div className="text-[11px] font-medium text-slate-500">Staff Roster</div>
+          <div className="font-mono mt-1 text-xl font-bold text-[#0F172A]">
+            {employees.length}{' '}
+            <span className="text-xs font-semibold text-[#047857]">({stats.activeCount} active)</span>
+          </div>
+        </div>
+        <div className="surface-card rounded-2xl px-4 py-3.5">
+          <div className="text-[11px] font-medium text-slate-500">SSF Enrolled (31%)</div>
+          <div className="font-mono mt-1 text-xl font-bold text-[#047857]">{stats.ssfCount}</div>
+        </div>
+        <div className="surface-card rounded-2xl px-4 py-3.5">
+          <div className="text-[11px] font-medium text-slate-500">EPF / CIT Enrolled</div>
+          <div className="font-mono mt-1 text-xl font-bold text-[#0F172A]">
+            {stats.epfOrCitCount}
+          </div>
+        </div>
+        <div className="surface-card rounded-2xl border-[#A7F3D0] bg-[#ECFDF5]/60 px-4 py-3.5">
+          <div className="text-[11px] font-medium text-[#047857]">Monthly Base Payroll</div>
+          <div className="font-mono mt-1 truncate text-xl font-bold text-[#047857]">
+            {formatMoney(stats.monthlyGross)}
+          </div>
+        </div>
+      </div>
+
+      {/* Unified Toolbar */}
       <div className="surface-card flex flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-zinc-400" />
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search employee code, name, email..."
-            className="input-modern w-full rounded-xl py-2 pl-9 pr-3 text-sm sm:w-72"
+            placeholder="Search name, code, PAN, department..."
+            className="input-modern w-full rounded-xl py-2 pl-9 pr-3 text-sm sm:w-80"
           />
         </div>
 
@@ -229,47 +377,55 @@ export const AdminEmployeesPage: React.FC = () => {
             type="button"
             onClick={handleDownloadCsv}
             disabled={filtered.length === 0}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#CDCED1] bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 hover:bg-[#FAF8F5] disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
             <Download className="h-3.5 w-3.5" />
-            Download CSV
+            Export CSV
           </button>
           <button
             type="button"
             onClick={openOnboard}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#FF6B35] px-4 py-2 text-xs font-semibold text-white hover:bg-[#FE6733]"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#10B981] px-4 py-2 text-xs font-semibold text-white hover:bg-[#059669]"
           >
             <Plus className="h-4 w-4" />
-            Onboard Employee
+            Add Staff Member
           </button>
         </div>
       </div>
 
+      {/* UNIFIED MASTER TABLE: PROFILES + SALARY STRUCTURES + STATUTORY/BANK IN ONE FRAME */}
       <div className="surface-card overflow-hidden rounded-2xl">
+        <div className="border-b border-[#E2E8F0] px-5 py-3.5">
+          <h2 className="font-display text-sm font-bold text-[#0F172A]">
+            Staff Profiles, Salary Structures &amp; Statutory Enrollments
+          </h2>
+          <p className="text-xs text-slate-500">
+            Complete PAN, marital status, basic/allowances compensation, SSF/EPF/CIT enrollments, and bank disbursement details.
+          </p>
+        </div>
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-sm">
+          <table className="w-full border-collapse text-left text-xs">
             <thead>
-              <tr className="border-b border-[#E5E2DC] bg-[#FAF8F5] text-xs font-medium text-zinc-500">
-                <th className="px-5 py-3">Employee</th>
-                <th className="px-4 py-3">Department &amp; Title</th>
-                <th className="px-4 py-3 text-right">Basic Salary</th>
-                <th className="px-4 py-3 text-right">Total Allowances</th>
-                <th className="px-4 py-3 text-right">PF %</th>
-                <th className="px-4 py-3">Status</th>
+              <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] font-semibold text-slate-600">
+                <th className="px-5 py-3">Staff Member</th>
+                <th className="px-3 py-3">PAN &amp; Marital</th>
+                <th className="px-3 py-3 text-right">Salary &amp; Allowances</th>
+                <th className="px-3 py-3">SSF / EPF / CIT &amp; Bank</th>
+                <th className="px-3 py-3">Status</th>
                 <th className="px-5 py-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#ECE8E1]">
+            <tbody className="divide-y divide-[#E2E8F0]">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="px-5 py-8 text-center text-sm text-zinc-500">
-                    Loading employees...
+                  <td colSpan={6} className="px-5 py-8 text-center text-sm text-slate-500">
+                    Loading staff directory...
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-5 py-8 text-center text-sm text-zinc-500">
-                    No employees found matching your search.
+                  <td colSpan={6} className="px-5 py-8 text-center text-sm text-slate-500">
+                    No staff members match your filter.
                   </td>
                 </tr>
               ) : (
@@ -279,57 +435,92 @@ export const AdminEmployeesPage: React.FC = () => {
                     Number(emp.transport_allowance || 0) +
                     Number(emp.medical_allowance || 0) +
                     Number(emp.other_allowances || 0);
+                  const gross = Number(emp.basic_salary || 0) + allowances;
                   return (
-                    <tr key={emp.id} className="transition-colors hover:bg-[#FFF8F2]/60">
+                    <tr key={emp.id} className="transition-colors hover:bg-[#ECFDF5]/40">
                       <td className="px-5 py-3">
-                        <div className="font-medium text-zinc-950">
+                        <div className="font-semibold text-[#0F172A]">
                           {emp.first_name} {emp.last_name}
                         </div>
-                        <div className="text-xs text-zinc-500">
-                          <span className="font-mono">{emp.employee_code}</span> · {emp.email}
+                        <div className="text-[11px] text-slate-500">
+                          <span className="font-mono">{emp.employee_code}</span> ·{' '}
+                          {emp.department_name} ({emp.designation_title})
                         </div>
                       </td>
-                      <td className="px-4 py-3">
-                        <div className="text-zinc-950">{emp.designation_title}</div>
-                        <div className="text-xs text-zinc-500">{emp.department_name}</div>
+                      <td className="px-3 py-3">
+                        <div className="font-mono font-medium text-[#0F172A]">
+                          {emp.pan_number || emp.tax_id_number || '—'}
+                        </div>
+                        <span className="mt-0.5 inline-block rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700 capitalize">
+                          {emp.marital_status || 'single'}
+                        </span>
                       </td>
-                      <td className="font-mono px-4 py-3 text-right text-xs font-medium text-zinc-950">
-                        {formatMoney(emp.basic_salary)}
+                      <td className="px-3 py-3 text-right">
+                        <div className="font-mono font-bold text-[#047857]">
+                          {formatMoney(gross)}
+                        </div>
+                        <div className="font-mono text-[11px] text-slate-500">
+                          Base {formatMoney(emp.basic_salary)} + {formatMoney(allowances)}
+                        </div>
                       </td>
-                      <td className="font-mono px-4 py-3 text-right text-xs text-zinc-700">
-                        {formatMoney(allowances)}
+                      <td className="px-3 py-3">
+                        <div className="flex flex-wrap items-center gap-1">
+                          {Number(emp.enroll_ssf) === 1 && (
+                            <span className="inline-flex items-center gap-0.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-semibold text-[#047857]">
+                              <ShieldCheck className="h-3 w-3 text-[#10B981]" />
+                              SSF 31%
+                            </span>
+                          )}
+                          {Number(emp.enroll_epf) === 1 && (
+                            <span className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                              EPF
+                            </span>
+                          )}
+                          {Number(emp.cit_monthly_amount || 0) > 0 && (
+                            <span className="font-mono rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                              CIT {formatMoney(emp.cit_monthly_amount)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-500">
+                          <Building className="h-3 w-3 text-slate-400" />
+                          <span>{emp.bank_name || 'Bank'}</span>
+                          <span className="font-mono">{emp.bank_account_number || '—'}</span>
+                        </div>
                       </td>
-                      <td className="font-mono px-4 py-3 text-right text-xs text-zinc-600">
-                        {Number(emp.provident_fund_percent)}%
-                      </td>
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-3">
                         <StatusBadge status={emp.employment_status} />
                       </td>
                       <td className="px-5 py-3 text-right">
-                        <div className="inline-flex items-center gap-2">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditProfile(emp)}
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-[#A7F3D0] hover:bg-[#ECFDF5] hover:text-[#047857]"
+                          >
+                            <Edit3 className="h-3 w-3" />
+                            Profile
+                          </button>
                           <button
                             type="button"
                             onClick={() => openSalaryUpdate(emp)}
-                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#CDCED1] bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:border-[#FF6B35] hover:bg-[#FEE8E3]/40 hover:text-[#C94518]"
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 text-xs font-semibold text-[#047857] hover:bg-[#A7F3D0]/50"
                           >
                             <DollarSign className="h-3 w-3" />
-                            Adjust Salary
+                            Salary
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmToggle(emp)}
-                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#CDCED1] bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-[#FAF8F5]"
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                            title={
+                              emp.employment_status === 'active' ? 'Deactivate' : 'Activate'
+                            }
                           >
                             {emp.employment_status === 'active' ? (
-                              <>
-                                <UserX className="h-3 w-3 text-red-600" />
-                                Deactivate
-                              </>
+                              <UserX className="h-3.5 w-3.5 text-red-600" />
                             ) : (
-                              <>
-                                <UserCheck className="h-3 w-3 text-emerald-700" />
-                                Activate
-                              </>
+                              <UserCheck className="h-3.5 w-3.5 text-[#10B981]" />
                             )}
                           </button>
                         </div>
@@ -346,19 +537,17 @@ export const AdminEmployeesPage: React.FC = () => {
       {/* Onboard Employee Modal */}
       {onboardOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
         >
-          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#E5E2DC] bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-[#E5E2DC] px-6 py-4">
-              <h2 className="font-display text-base font-semibold text-zinc-950">
-                Onboard Employee
-              </h2>
+          <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-xl">
+            <div className="flex items-center justify-between bg-[#0F172A] px-6 py-4 text-white">
+              <h2 className="font-display text-base font-bold">Onboard Staff Profile</h2>
               <button
                 type="button"
                 onClick={() => setOnboardOpen(false)}
-                className="rounded-lg p-1 text-zinc-500 hover:bg-[#F1F1F1]"
+                className="rounded-lg p-1 text-slate-300 hover:bg-[#1E293B] hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -369,21 +558,25 @@ export const AdminEmployeesPage: React.FC = () => {
                   {error}
                 </div>
               )}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-700">First Name</label>
-                  <input required value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} className="input-modern w-full rounded-xl px-3 py-2 text-sm" />
+                  <label className="mb-1 block text-xs font-medium text-slate-700">First Name</label>
+                  <input required value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} className="input-modern w-full rounded-xl px-3 py-2 text-xs" />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-700">Last Name</label>
-                  <input required value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} className="input-modern w-full rounded-xl px-3 py-2 text-sm" />
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Last Name</label>
+                  <input required value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} className="input-modern w-full rounded-xl px-3 py-2 text-xs" />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-700">Work Email</label>
-                  <input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="input-modern w-full rounded-xl px-3 py-2 text-sm" />
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Employee Code</label>
+                  <input required value={form.employeeCode} onChange={(e) => setForm({ ...form, employeeCode: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-xs" />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-700">Initial Password (min 8 chars)</label>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Work Email</label>
+                  <input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="input-modern w-full rounded-xl px-3 py-2 text-xs" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Password (min 8)</label>
                   <div className="relative">
                     <input
                       type={showInitialPassword ? 'text' : 'password'}
@@ -391,76 +584,213 @@ export const AdminEmployeesPage: React.FC = () => {
                       required
                       value={form.password}
                       onChange={(e) => setForm({ ...form, password: e.target.value })}
-                      className="input-modern w-full rounded-xl py-2 pl-3 pr-9 text-sm"
+                      className="input-modern w-full rounded-xl py-2 pl-3 pr-9 text-xs"
                     />
                     <button
                       type="button"
                       onClick={() => setShowInitialPassword((prev) => !prev)}
-                      className="absolute inset-y-0 right-0 flex items-center pr-2.5 text-zinc-500 hover:text-zinc-900"
-                      aria-label={showInitialPassword ? 'Hide password' : 'Show password'}
+                      className="absolute inset-y-0 right-0 flex items-center pr-2.5 text-slate-500 hover:text-slate-900"
                     >
-                      {showInitialPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      {showInitialPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                     </button>
                   </div>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-700">Employee Code</label>
-                  <input required value={form.employeeCode} onChange={(e) => setForm({ ...form, employeeCode: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-sm" />
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Hire Date</label>
+                  <input type="date" required value={form.hireDate} onChange={(e) => setForm({ ...form, hireDate: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-xs" />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-700">Hire Date</label>
-                  <input type="date" required value={form.hireDate} onChange={(e) => setForm({ ...form, hireDate: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-sm" />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-700">Department</label>
-                  <select value={form.departmentId} onChange={(e) => setForm({ ...form, departmentId: e.target.value })} className="input-modern w-full rounded-xl px-3 py-2 text-sm">
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Department</label>
+                  <select value={form.departmentId} onChange={(e) => setForm({ ...form, departmentId: e.target.value })} className="input-modern w-full rounded-xl px-3 py-2 text-xs">
                     {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-700">Designation</label>
-                  <select value={form.designationId} onChange={(e) => setForm({ ...form, designationId: e.target.value })} className="input-modern w-full rounded-xl px-3 py-2 text-sm">
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Designation</label>
+                  <select value={form.designationId} onChange={(e) => setForm({ ...form, designationId: e.target.value })} className="input-modern w-full rounded-xl px-3 py-2 text-xs">
                     {designations.map((g) => <option key={g.id} value={g.id}>{g.title}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Marital Status (TDS)</label>
+                  <select value={form.maritalStatus} onChange={(e) => setForm({ ...form, maritalStatus: e.target.value as 'single' | 'married' })} className="input-modern w-full rounded-xl px-3 py-2 text-xs">
+                    <option value="single">Single (NPR 5L Exempt Slab)</option>
+                    <option value="married">Married (NPR 6L Exempt Slab)</option>
                   </select>
                 </div>
               </div>
 
-              <div className="border-t border-[#E5E2DC] pt-4">
-                <h3 className="mb-3 text-xs font-semibold text-zinc-800">Initial Salary Structure</h3>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="border-t border-[#E2E8F0] pt-3">
+                <h3 className="mb-2.5 text-xs font-bold text-[#0F172A]">
+                  Statutory IDs &amp; Bank Account
+                </h3>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
-                    <label className="mb-1 block text-xs text-zinc-600">Basic Salary</label>
-                    <input type="number" step="0.01" required value={form.basicSalary} onChange={(e) => setForm({ ...form, basicSalary: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-sm" />
+                    <label className="mb-1 block text-xs text-slate-600">PAN Number</label>
+                    <input value={form.panNumber} onChange={(e) => setForm({ ...form, panNumber: e.target.value })} placeholder="e.g. 104598231" className="input-modern font-mono w-full rounded-xl px-3 py-2 text-xs" />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs text-zinc-600">Housing</label>
-                    <input type="number" step="0.01" value={form.housingAllowance} onChange={(e) => setForm({ ...form, housingAllowance: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-sm" />
+                    <label className="mb-1 block text-xs text-slate-600">SSF Number</label>
+                    <input value={form.ssfNumber} onChange={(e) => setForm({ ...form, ssfNumber: e.target.value })} placeholder="SSF-..." className="input-modern font-mono w-full rounded-xl px-3 py-2 text-xs" />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs text-zinc-600">Transport</label>
-                    <input type="number" step="0.01" value={form.transportAllowance} onChange={(e) => setForm({ ...form, transportAllowance: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-sm" />
+                    <label className="mb-1 block text-xs text-slate-600">EPF / CIT Number</label>
+                    <input value={form.epfNumber} onChange={(e) => setForm({ ...form, epfNumber: e.target.value })} placeholder="EPF-..." className="input-modern font-mono w-full rounded-xl px-3 py-2 text-xs" />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs text-zinc-600">Medical</label>
-                    <input type="number" step="0.01" value={form.medicalAllowance} onChange={(e) => setForm({ ...form, medicalAllowance: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-sm" />
+                    <label className="mb-1 block text-xs text-slate-600">Bank Name</label>
+                    <input value={form.bankName} onChange={(e) => setForm({ ...form, bankName: e.target.value })} className="input-modern w-full rounded-xl px-3 py-2 text-xs" />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs text-zinc-600">Other Allowances</label>
-                    <input type="number" step="0.01" value={form.otherAllowances} onChange={(e) => setForm({ ...form, otherAllowances: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-sm" />
+                    <label className="mb-1 block text-xs text-slate-600">Branch</label>
+                    <input value={form.bankBranch} onChange={(e) => setForm({ ...form, bankBranch: e.target.value })} className="input-modern w-full rounded-xl px-3 py-2 text-xs" />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs text-zinc-600">Provident Fund (%)</label>
-                    <input type="number" step="0.1" value={form.providentFundPercent} onChange={(e) => setForm({ ...form, providentFundPercent: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-sm" />
+                    <label className="mb-1 block text-xs text-slate-600">Account Number</label>
+                    <input value={form.bankAccountNumber} onChange={(e) => setForm({ ...form, bankAccountNumber: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-xs" />
+                  </div>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-5 text-xs">
+                  <label className="inline-flex items-center gap-2 font-medium">
+                    <input type="checkbox" checked={form.enrollSsf} onChange={(e) => setForm({ ...form, enrollSsf: e.target.checked })} className="accent-[#10B981]" />
+                    Enroll in SSF (11% Staff + 20% Employer)
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-medium">
+                    <input type="checkbox" checked={form.enrollEpf} onChange={(e) => setForm({ ...form, enrollEpf: e.target.checked })} className="accent-[#10B981]" />
+                    Enroll in EPF (10% + 10%)
+                  </label>
+                  <div className="inline-flex items-center gap-2">
+                    <span className="text-slate-600">Monthly CIT (NPR):</span>
+                    <input type="number" min="0" value={form.citMonthlyAmount} onChange={(e) => setForm({ ...form, citMonthlyAmount: e.target.value })} className="input-modern font-mono w-24 rounded-lg px-2 py-1 text-xs" />
                   </div>
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 border-t border-[#E5E2DC] pt-4">
-                <button type="button" onClick={() => setOnboardOpen(false)} className="whitespace-nowrap rounded-xl border border-[#CDCED1] px-4 py-2 text-xs font-medium text-zinc-700 hover:bg-[#F1F1F1]">
+              <div className="border-t border-[#E2E8F0] pt-3">
+                <h3 className="mb-2.5 text-xs font-bold text-[#0F172A]">Monthly Salary Structure (NPR)</h3>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-600">Basic Salary</label>
+                    <input type="number" step="0.01" required value={form.basicSalary} onChange={(e) => setForm({ ...form, basicSalary: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-xs" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-600">Housing</label>
+                    <input type="number" step="0.01" value={form.housingAllowance} onChange={(e) => setForm({ ...form, housingAllowance: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-xs" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-600">Transport</label>
+                    <input type="number" step="0.01" value={form.transportAllowance} onChange={(e) => setForm({ ...form, transportAllowance: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-xs" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-600">Medical</label>
+                    <input type="number" step="0.01" value={form.medicalAllowance} onChange={(e) => setForm({ ...form, medicalAllowance: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-xs" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-600">Other Allowances</label>
+                    <input type="number" step="0.01" value={form.otherAllowances} onChange={(e) => setForm({ ...form, otherAllowances: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-xs" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-600">PF %</label>
+                    <input type="number" step="0.1" value={form.providentFundPercent} onChange={(e) => setForm({ ...form, providentFundPercent: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-xs" />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 border-t border-[#E2E8F0] pt-4">
+                <button type="button" onClick={() => setOnboardOpen(false)} className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">
                   Cancel
                 </button>
-                <button type="submit" className="whitespace-nowrap rounded-xl bg-[#FF6B35] px-4 py-2 text-xs font-semibold text-white hover:bg-[#FE6733]">
-                  Create Employee &amp; Salary Structure
+                <button type="submit" className="rounded-xl bg-[#10B981] px-4 py-2 text-xs font-semibold text-white hover:bg-[#059669]">
+                  Save Staff Profile
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Staff Profile & Statutory Modal */}
+      {editTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-xl">
+            <div className="flex items-center justify-between bg-[#0F172A] px-6 py-4 text-white">
+              <h2 className="font-display text-base font-bold">
+                Edit Profile &amp; Statutory · {editTarget.employee_code}
+              </h2>
+              <button type="button" onClick={() => setEditTarget(null)} className="rounded-lg p-1 text-slate-300 hover:bg-[#1E293B] hover:text-white">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleEditSubmit} className="flex-1 space-y-4 overflow-y-auto px-6 py-5 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block font-medium text-slate-700">First Name</label>
+                  <input required value={editForm.firstName} onChange={(e) => setEditForm({ ...editForm, firstName: e.target.value })} className="input-modern w-full rounded-xl px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium text-slate-700">Last Name</label>
+                  <input required value={editForm.lastName} onChange={(e) => setEditForm({ ...editForm, lastName: e.target.value })} className="input-modern w-full rounded-xl px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium text-slate-700">Marital Status (TDS)</label>
+                  <select value={editForm.maritalStatus} onChange={(e) => setEditForm({ ...editForm, maritalStatus: e.target.value as 'single' | 'married' })} className="input-modern w-full rounded-xl px-3 py-2">
+                    <option value="single">Single</option>
+                    <option value="married">Married</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium text-slate-700">PAN Number</label>
+                  <input value={editForm.panNumber} onChange={(e) => setEditForm({ ...editForm, panNumber: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium text-slate-700">SSF Number</label>
+                  <input value={editForm.ssfNumber} onChange={(e) => setEditForm({ ...editForm, ssfNumber: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium text-slate-700">EPF Number</label>
+                  <input value={editForm.epfNumber} onChange={(e) => setEditForm({ ...editForm, epfNumber: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium text-slate-700">CIT Number</label>
+                  <input value={editForm.citNumber} onChange={(e) => setEditForm({ ...editForm, citNumber: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium text-slate-700">Monthly CIT (NPR)</label>
+                  <input type="number" min="0" value={editForm.citMonthlyAmount} onChange={(e) => setEditForm({ ...editForm, citMonthlyAmount: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium text-slate-700">Bank Name</label>
+                  <input value={editForm.bankName} onChange={(e) => setEditForm({ ...editForm, bankName: e.target.value })} className="input-modern w-full rounded-xl px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium text-slate-700">Bank Branch</label>
+                  <input value={editForm.bankBranch} onChange={(e) => setEditForm({ ...editForm, bankBranch: e.target.value })} className="input-modern w-full rounded-xl px-3 py-2" />
+                </div>
+                <div className="col-span-2">
+                  <label className="mb-1 block font-medium text-slate-700">Bank Account Number</label>
+                  <input value={editForm.bankAccountNumber} onChange={(e) => setEditForm({ ...editForm, bankAccountNumber: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2" />
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-5 pt-1">
+                <label className="inline-flex items-center gap-2 font-semibold">
+                  <input type="checkbox" checked={editForm.enrollSsf} onChange={(e) => setEditForm({ ...editForm, enrollSsf: e.target.checked })} className="accent-[#10B981]" />
+                  Enroll SSF (11% + 20%)
+                </label>
+                <label className="inline-flex items-center gap-2 font-semibold">
+                  <input type="checkbox" checked={editForm.enrollEpf} onChange={(e) => setEditForm({ ...editForm, enrollEpf: e.target.checked })} className="accent-[#10B981]" />
+                  Enroll EPF (10% + 10%)
+                </label>
+              </div>
+              <div className="flex justify-end gap-2 border-t border-[#E2E8F0] pt-4">
+                <button type="button" onClick={() => setEditTarget(null)} className="rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 hover:bg-slate-50">
+                  Cancel
+                </button>
+                <button type="submit" className="rounded-xl bg-[#10B981] px-4 py-2 font-semibold text-white hover:bg-[#059669]">
+                  Save Changes
                 </button>
               </div>
             </form>
@@ -471,70 +801,59 @@ export const AdminEmployeesPage: React.FC = () => {
       {/* Update Salary Structure Modal */}
       {salaryTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-[#E5E2DC] bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-[#E5E2DC] px-5 py-4">
+          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-xl">
+            <div className="flex items-center justify-between bg-[#0F172A] px-5 py-4 text-white">
               <div>
-                <h2 className="font-display text-base font-semibold text-zinc-950">
-                  Update Salary Structure
-                </h2>
-                <p className="text-xs text-zinc-500">
+                <h2 className="font-display text-base font-bold">Update Salary Structure</h2>
+                <p className="text-xs text-[#A7F3D0]">
                   {salaryTarget.first_name} {salaryTarget.last_name} ({salaryTarget.employee_code})
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setSalaryTarget(null)}
-                className="rounded-lg p-1 text-zinc-500 hover:bg-[#F1F1F1]"
-              >
+              <button type="button" onClick={() => setSalaryTarget(null)} className="rounded-lg p-1 text-slate-300 hover:bg-[#1E293B]">
                 <X className="h-4 w-4" />
               </button>
             </div>
             <form onSubmit={handleSalarySubmit} className="space-y-4 px-5 py-5">
-              {error && (
-                <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-red-700">
-                  {error}
-                </div>
-              )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block text-xs text-zinc-600">Basic Salary</label>
+                  <label className="mb-1 block text-xs text-slate-600">Basic Salary (NPR)</label>
                   <input type="number" step="0.01" required value={salaryForm.basicSalary} onChange={(e) => setSalaryForm({ ...salaryForm, basicSalary: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-sm" />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-zinc-600">Housing Allowance</label>
+                  <label className="mb-1 block text-xs text-slate-600">Housing Allowance</label>
                   <input type="number" step="0.01" value={salaryForm.housingAllowance} onChange={(e) => setSalaryForm({ ...salaryForm, housingAllowance: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-sm" />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-zinc-600">Transport Allowance</label>
+                  <label className="mb-1 block text-xs text-slate-600">Transport Allowance</label>
                   <input type="number" step="0.01" value={salaryForm.transportAllowance} onChange={(e) => setSalaryForm({ ...salaryForm, transportAllowance: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-sm" />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-zinc-600">Medical Allowance</label>
+                  <label className="mb-1 block text-xs text-slate-600">Medical Allowance</label>
                   <input type="number" step="0.01" value={salaryForm.medicalAllowance} onChange={(e) => setSalaryForm({ ...salaryForm, medicalAllowance: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-sm" />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-zinc-600">Other Allowances</label>
+                  <label className="mb-1 block text-xs text-slate-600">Other Allowances</label>
                   <input type="number" step="0.01" value={salaryForm.otherAllowances} onChange={(e) => setSalaryForm({ ...salaryForm, otherAllowances: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-sm" />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-zinc-600">Provident Fund (%)</label>
+                  <label className="mb-1 block text-xs text-slate-600">PF %</label>
                   <input type="number" step="0.1" value={salaryForm.providentFundPercent} onChange={(e) => setSalaryForm({ ...salaryForm, providentFundPercent: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-sm" />
                 </div>
               </div>
               <div>
-                <label className="mb-1 block text-xs text-zinc-600">Effective From</label>
+                <label className="mb-1 block text-xs text-slate-600">Effective From</label>
                 <input type="date" required value={salaryForm.effectiveFrom} onChange={(e) => setSalaryForm({ ...salaryForm, effectiveFrom: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-sm" />
               </div>
-              <div className="flex justify-end gap-2 border-t border-[#E5E2DC] pt-4">
-                <button type="button" onClick={() => setSalaryTarget(null)} className="whitespace-nowrap rounded-xl border border-[#CDCED1] px-4 py-2 text-xs font-medium text-zinc-700 hover:bg-[#F1F1F1]">
+              <div className="flex justify-end gap-2 border-t border-[#E2E8F0] pt-4">
+                <button type="button" onClick={() => setSalaryTarget(null)} className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">
                   Cancel
                 </button>
-                <button type="submit" className="whitespace-nowrap rounded-xl bg-[#FF6B35] px-4 py-2 text-xs font-semibold text-white hover:bg-[#FE6733]">
-                  Save New Revision
+                <button type="submit" className="rounded-xl bg-[#10B981] px-4 py-2 text-xs font-semibold text-white hover:bg-[#059669]">
+                  Save Revision
                 </button>
               </div>
             </form>
@@ -545,36 +864,36 @@ export const AdminEmployeesPage: React.FC = () => {
       {/* Confirm Deactivate/Activate Dialog */}
       {confirmToggle && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-sm rounded-2xl border border-[#E5E2DC] bg-white p-6 shadow-xl">
-            <h3 className="font-display text-base font-semibold text-zinc-950">
+          <div className="w-full max-w-sm rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xl">
+            <h3 className="font-display text-base font-semibold text-[#0F172A]">
               {confirmToggle.employment_status === 'active'
-                ? 'Deactivate Employee?'
-                : 'Reactivate Employee?'}
+                ? 'Deactivate Staff Member?'
+                : 'Reactivate Staff Member?'}
             </h3>
-            <p className="mt-2 text-xs text-zinc-600">
+            <p className="mt-2 text-xs text-slate-600">
               {confirmToggle.employment_status === 'active'
-                ? `${confirmToggle.first_name} ${confirmToggle.last_name} will be excluded from future payroll runs and login access.`
-                : `${confirmToggle.first_name} ${confirmToggle.last_name} will regain active payroll and login status.`}
+                ? `${confirmToggle.first_name} ${confirmToggle.last_name} will be excluded from future payroll runs.`
+                : `${confirmToggle.first_name} ${confirmToggle.last_name} will regain active payroll status.`}
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmToggle(null)}
-                className="whitespace-nowrap rounded-xl border border-[#CDCED1] px-3.5 py-2 text-xs font-medium text-zinc-700 hover:bg-[#F1F1F1]"
+                className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleConfirmToggle}
-                className={`whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold text-white ${
+                className={`rounded-xl px-3.5 py-2 text-xs font-semibold text-white ${
                   confirmToggle.employment_status === 'active'
                     ? 'bg-red-600 hover:bg-red-700'
-                    : 'bg-[#FF6B35] hover:bg-[#FE6733]'
+                    : 'bg-[#10B981] hover:bg-[#059669]'
                 }`}
               >
                 Confirm

@@ -4,7 +4,9 @@ export async function listEmployees() {
   return queryAll(
     `SELECT e.id, e.user_id, e.employee_code, e.first_name, e.last_name, e.phone, e.address,
             e.date_of_birth, e.hire_date, e.department_id, e.designation_id, e.employment_status,
-            e.bank_name, e.bank_account_number, e.tax_id_number,
+            e.marital_status, e.pan_number, e.ssf_number, e.epf_number, e.cit_number,
+            e.enroll_ssf, e.enroll_epf, e.cit_monthly_amount,
+            e.bank_name, e.bank_branch, e.bank_account_number, e.tax_id_number,
             u.email, u.role, u.is_active,
             d.name AS department_name, g.title AS designation_title,
             ss.basic_salary, ss.housing_allowance, ss.transport_allowance,
@@ -22,7 +24,9 @@ export async function getEmployeeById(employeeId) {
   return queryOne(
     `SELECT e.id, e.user_id, e.employee_code, e.first_name, e.last_name, e.phone, e.address,
             e.date_of_birth, e.hire_date, e.department_id, e.designation_id, e.employment_status,
-            e.bank_name, e.bank_account_number, e.tax_id_number,
+            e.marital_status, e.pan_number, e.ssf_number, e.epf_number, e.cit_number,
+            e.enroll_ssf, e.enroll_epf, e.cit_monthly_amount,
+            e.bank_name, e.bank_branch, e.bank_account_number, e.tax_id_number,
             u.email, u.role, u.is_active,
             d.name AS department_name, g.title AS designation_title,
             ss.basic_salary, ss.housing_allowance, ss.transport_allowance,
@@ -51,7 +55,16 @@ export async function createEmployeeWithStructure({
   hireDate,
   departmentId,
   designationId,
+  maritalStatus,
+  panNumber,
+  ssfNumber,
+  epfNumber,
+  citNumber,
+  enrollSsf,
+  enrollEpf,
+  citMonthlyAmount,
   bankName,
+  bankBranch,
   bankAccountNumber,
   taxIdNumber,
   salary,
@@ -64,11 +77,16 @@ export async function createEmployeeWithStructure({
   );
   const userId = userRes.insertId;
 
+  const normalizedPan = panNumber || taxIdNumber || null;
+
   const empRes = tx.execute(
     `INSERT INTO employees (
       user_id, employee_code, first_name, last_name, phone, address, hire_date,
-      department_id, designation_id, employment_status, bank_name, bank_account_number, tax_id_number
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
+      department_id, designation_id, employment_status,
+      marital_status, pan_number, ssf_number, epf_number, cit_number,
+      enroll_ssf, enroll_epf, cit_monthly_amount,
+      bank_name, bank_branch, bank_account_number, tax_id_number
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       userId,
       employeeCode,
@@ -79,9 +97,18 @@ export async function createEmployeeWithStructure({
       hireDate,
       departmentId,
       designationId,
+      maritalStatus || 'single',
+      normalizedPan,
+      ssfNumber || null,
+      epfNumber || null,
+      citNumber || null,
+      enrollSsf ? 1 : 0,
+      enrollEpf ? 1 : 0,
+      Number(citMonthlyAmount || 0),
       bankName || null,
+      bankBranch || null,
       bankAccountNumber || null,
-      taxIdNumber || null,
+      normalizedPan,
     ]
   );
   const employeeId = empRes.insertId;
@@ -116,11 +143,15 @@ export async function createEmployeeWithStructure({
 }
 
 export async function updateEmployeeProfile(employeeId, fields) {
+  const normalizedPan = fields.panNumber ?? fields.taxIdNumber ?? null;
   execute(
     `UPDATE employees
      SET first_name = ?, last_name = ?, phone = ?, address = ?,
-         department_id = ?, designation_id = ?, bank_name = ?,
-         bank_account_number = ?, tax_id_number = ?, updated_at = datetime('now')
+         department_id = ?, designation_id = ?,
+         marital_status = ?, pan_number = ?, ssf_number = ?, epf_number = ?, cit_number = ?,
+         enroll_ssf = ?, enroll_epf = ?, cit_monthly_amount = ?,
+         bank_name = ?, bank_branch = ?, bank_account_number = ?, tax_id_number = ?,
+         updated_at = datetime('now')
      WHERE id = ?`,
     [
       fields.firstName,
@@ -129,9 +160,18 @@ export async function updateEmployeeProfile(employeeId, fields) {
       fields.address || null,
       fields.departmentId,
       fields.designationId,
+      fields.maritalStatus || 'single',
+      normalizedPan,
+      fields.ssfNumber || null,
+      fields.epfNumber || null,
+      fields.citNumber || null,
+      fields.enrollSsf ? 1 : 0,
+      fields.enrollEpf ? 1 : 0,
+      Number(fields.citMonthlyAmount || 0),
       fields.bankName || null,
+      fields.bankBranch || null,
       fields.bankAccountNumber || null,
-      fields.taxIdNumber || null,
+      normalizedPan,
       employeeId,
     ]
   );

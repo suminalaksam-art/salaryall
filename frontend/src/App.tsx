@@ -2,12 +2,13 @@ import React, { useState } from 'react';
 import {
   Building2,
   CalendarCheck,
-  DollarSign,
+  Cog,
   FileSpreadsheet,
   LayoutDashboard,
-  ShieldAlert,
+  Settings,
   User,
   Users,
+  Wrench,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { UpdateProvider } from './context/UpdateContext';
@@ -15,19 +16,19 @@ import { DashboardLayout, NavItem } from './layouts/DashboardLayout';
 import { LoginPage } from './pages/auth/LoginPage';
 import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
 import { AdminEmployeesPage } from './pages/admin/AdminEmployeesPage';
-import { AdminOrgPage } from './pages/admin/AdminOrgPage';
 import { AdminAttendanceLeavesPage } from './pages/admin/AdminAttendanceLeavesPage';
 import { AdminPayrollPage } from './pages/admin/AdminPayrollPage';
-import { AdminAuditLogsPage } from './pages/admin/AdminAuditLogsPage';
+import { AdminPayslipsReportsPage } from './pages/admin/AdminPayslipsReportsPage';
+import { AdminOrgPage } from './pages/admin/AdminOrgPage';
 import { EmployeePortalPage } from './pages/employee/EmployeePortalPage';
 
 const ADMIN_NAV: NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'employees', label: 'Employees', icon: Users },
-  { id: 'payroll', label: 'Payroll Cycle', icon: DollarSign },
-  { id: 'attendance', label: 'Attendance & Leaves', icon: CalendarCheck },
-  { id: 'org', label: 'Departments & Tax', icon: Building2 },
-  { id: 'audit', label: 'Audit Logs', icon: ShieldAlert },
+  { id: 'attendance', label: 'Attendance & Leave', icon: CalendarCheck },
+  { id: 'payroll', label: 'Payroll Run', icon: Cog, dividerBefore: true },
+  { id: 'reports', label: 'Payslips & Reports', icon: FileSpreadsheet },
+  { id: 'settings', label: 'Settings', icon: Wrench },
 ];
 
 const EMPLOYEE_NAV: NavItem[] = [
@@ -36,32 +37,43 @@ const EMPLOYEE_NAV: NavItem[] = [
   { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
   { id: 'leaves', label: 'Leave Requests', icon: Building2 },
   { id: 'payslips', label: 'My Payslips', icon: FileSpreadsheet },
+  { id: 'settings', label: 'Account', icon: Settings },
 ];
 
 const AuthenticatedApp: React.FC = () => {
   const { user } = useAuth();
-  const [adminTab, setAdminTab] = useState('dashboard');
+  const [adminRoute, setAdminRoute] = useState('dashboard');
   const [empTab, setEmpTab] = useState('dashboard');
+
+  React.useEffect(() => {
+    setAdminRoute('dashboard');
+    setEmpTab('dashboard');
+  }, [user?.id]);
 
   if (!user) {
     return <LoginPage />;
   }
 
   if (user.role === 'admin') {
+    const section = adminRoute.includes(':') ? adminRoute.split(':')[0] : adminRoute;
     return (
-      <DashboardLayout navItems={ADMIN_NAV} activeTab={adminTab} onSelectTab={setAdminTab}>
-        {adminTab === 'dashboard' && <AdminDashboardPage onNavigateTab={setAdminTab} />}
-        {adminTab === 'employees' && <AdminEmployeesPage />}
-        {adminTab === 'payroll' && <AdminPayrollPage />}
-        {adminTab === 'attendance' && <AdminAttendanceLeavesPage />}
-        {adminTab === 'org' && <AdminOrgPage />}
-        {adminTab === 'audit' && <AdminAuditLogsPage />}
+      <DashboardLayout
+        navItems={ADMIN_NAV}
+        activeRoute={section}
+        onSelectRoute={setAdminRoute}
+      >
+        {section === 'dashboard' && <AdminDashboardPage onSelectRoute={setAdminRoute} />}
+        {section === 'employees' && <AdminEmployeesPage />}
+        {section === 'attendance' && <AdminAttendanceLeavesPage />}
+        {section === 'payroll' && <AdminPayrollPage />}
+        {section === 'reports' && <AdminPayslipsReportsPage />}
+        {section === 'settings' && <AdminOrgPage />}
       </DashboardLayout>
     );
   }
 
   return (
-    <DashboardLayout navItems={EMPLOYEE_NAV} activeTab={empTab} onSelectTab={setEmpTab}>
+    <DashboardLayout navItems={EMPLOYEE_NAV} activeRoute={empTab} onSelectRoute={setEmpTab}>
       <EmployeePortalPage activeTab={empTab} onNavigateTab={setEmpTab} />
     </DashboardLayout>
   );

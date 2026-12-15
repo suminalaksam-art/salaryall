@@ -8,3 +8,4 @@ desktop/dist-backend/
 desktop/release/
 .env
 backend/.env
+backend/data/.jwt-secret

@@ -25,7 +25,16 @@ const onboardSchema = z.object({
   hireDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   departmentId: z.coerce.number().int().positive(),
   designationId: z.coerce.number().int().positive(),
+  maritalStatus: z.enum(['single', 'married']).default('single'),
+  panNumber: z.string().max(64).optional(),
+  ssfNumber: z.string().max(64).optional(),
+  epfNumber: z.string().max(64).optional(),
+  citNumber: z.string().max(64).optional(),
+  enrollSsf: z.boolean().default(true),
+  enrollEpf: z.boolean().default(false),
+  citMonthlyAmount: z.coerce.number().nonnegative().default(0),
   bankName: z.string().max(100).optional(),
+  bankBranch: z.string().max(100).optional(),
   bankAccountNumber: z.string().max(64).optional(),
   taxIdNumber: z.string().max(64).optional(),
   basicSalary: z.coerce.number().nonnegative(),
@@ -33,7 +42,7 @@ const onboardSchema = z.object({
   transportAllowance: z.coerce.number().nonnegative().default(0),
   medicalAllowance: z.coerce.number().nonnegative().default(0),
   otherAllowances: z.coerce.number().nonnegative().default(0),
-  providentFundPercent: z.coerce.number().min(0).max(50).default(5),
+  providentFundPercent: z.coerce.number().min(0).max(50).default(10),
 });
 
 const salaryStructureSchema = z.object({
@@ -42,7 +51,7 @@ const salaryStructureSchema = z.object({
   transportAllowance: z.coerce.number().nonnegative().default(0),
   medicalAllowance: z.coerce.number().nonnegative().default(0),
   otherAllowances: z.coerce.number().nonnegative().default(0),
-  providentFundPercent: z.coerce.number().min(0).max(50).default(5),
+  providentFundPercent: z.coerce.number().min(0).max(50).default(10),
   effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });
 
@@ -62,7 +71,6 @@ export async function getEmployeeDetail(req, res, next) {
       throw new HttpError(400, 'Invalid employee ID');
     }
 
-    // IDOR enforcement
     if (req.user.role !== 'admin' && req.user.employeeId !== targetId) {
       throw new HttpError(403, 'You can only view your own employee profile');
     }
@@ -99,9 +107,18 @@ export async function onboardEmployee(req, res, next) {
         hireDate: d.hireDate,
         departmentId: d.departmentId,
         designationId: d.designationId,
+        maritalStatus: d.maritalStatus,
+        panNumber: d.panNumber || d.taxIdNumber,
+        ssfNumber: d.ssfNumber,
+        epfNumber: d.epfNumber,
+        citNumber: d.citNumber,
+        enrollSsf: d.enrollSsf,
+        enrollEpf: d.enrollEpf,
+        citMonthlyAmount: d.citMonthlyAmount,
         bankName: d.bankName,
+        bankBranch: d.bankBranch,
         bankAccountNumber: d.bankAccountNumber,
-        taxIdNumber: d.taxIdNumber,
+        taxIdNumber: d.panNumber || d.taxIdNumber,
         salary: {
           basicSalary: d.basicSalary,
           housingAllowance: d.housingAllowance,
@@ -158,9 +175,26 @@ export async function updateEmployee(req, res, next) {
         req.user.role === 'admin' && body.designationId
           ? Number(body.designationId)
           : existing.designation_id,
+      maritalStatus:
+        req.user.role === 'admin' && body.maritalStatus
+          ? String(body.maritalStatus)
+          : existing.marital_status,
+      panNumber: body.panNumber ?? existing.pan_number ?? existing.tax_id_number,
+      ssfNumber: body.ssfNumber ?? existing.ssf_number,
+      epfNumber: body.epfNumber ?? existing.epf_number,
+      citNumber: body.citNumber ?? existing.cit_number,
+      enrollSsf:
+        body.enrollSsf !== undefined ? Boolean(body.enrollSsf) : Number(existing.enroll_ssf) === 1,
+      enrollEpf:
+        body.enrollEpf !== undefined ? Boolean(body.enrollEpf) : Number(existing.enroll_epf) === 1,
+      citMonthlyAmount:
+        body.citMonthlyAmount !== undefined
+          ? Number(body.citMonthlyAmount)
+          : Number(existing.cit_monthly_amount || 0),
       bankName: body.bankName ?? existing.bank_name,
+      bankBranch: body.bankBranch ?? existing.bank_branch,
       bankAccountNumber: body.bankAccountNumber ?? existing.bank_account_number,
-      taxIdNumber: body.taxIdNumber ?? existing.tax_id_number,
+      taxIdNumber: body.panNumber ?? body.taxIdNumber ?? existing.tax_id_number,
     });
 
     await logAudit({

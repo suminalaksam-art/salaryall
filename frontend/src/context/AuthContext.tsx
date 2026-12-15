@@ -4,6 +4,7 @@ import {
   extractErrorMessage,
   setAuthToken,
   setEmbeddedServerDefault,
+  setUnauthorizedHandler,
 } from '../services/api';
 import { AuthUser } from '../types/api';
 
@@ -13,6 +14,8 @@ interface AuthContextValue {
   storageMode: string;
   loading: boolean;
   connectionError: string | null;
+  sessionNotice: string | null;
+  clearSessionNotice: () => void;
   refreshSetupStatus: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
   bootstrapAdmin: (payload: {
@@ -32,6 +35,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [storageMode, setStorageMode] = useState('sqlite');
   const [loading, setLoading] = useState(true);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setUnauthorizedHandler((msg) => {
+      setAuthToken(null);
+      setUser(null);
+      setSessionNotice(msg);
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
 
   const refreshSetupStatus = useCallback(async () => {
     setLoading(true);
@@ -71,6 +84,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(res.data.user);
       setNeedsAdminSetup(false);
       setConnectionError(null);
+      setSessionNotice(null);
     } catch (err) {
       throw new Error(extractErrorMessage(err, 'Invalid credentials'));
     }
@@ -91,6 +105,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(res.data.user);
       setNeedsAdminSetup(false);
       setConnectionError(null);
+      setSessionNotice(null);
     } catch (err) {
       throw new Error(extractErrorMessage(err, 'Unable to initialize admin account'));
     }
@@ -99,6 +114,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = () => {
     setAuthToken(null);
     setUser(null);
+    setSessionNotice(null);
   };
 
   return (
@@ -109,6 +125,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         storageMode,
         loading,
         connectionError,
+        sessionNotice,
+        clearSessionNotice: () => setSessionNotice(null),
         refreshSetupStatus,
         login,
         bootstrapAdmin,

@@ -45,8 +45,110 @@ export async function createDesignation({ title, levelOrder }) {
 
 export async function listTaxSlabs() {
   return queryAll(
-    'SELECT id, slab_name, min_annual_income, max_annual_income, tax_rate_percent, is_active FROM tax_slabs ORDER BY min_annual_income ASC'
+    `SELECT id, slab_name, marital_status, min_annual_income, max_annual_income, tax_rate_percent, is_active
+     FROM tax_slabs
+     ORDER BY marital_status ASC, min_annual_income ASC`
   );
+}
+
+export async function createTaxSlab({
+  slabName,
+  maritalStatus,
+  minAnnualIncome,
+  maxAnnualIncome,
+  taxRatePercent,
+  isActive = 1,
+}) {
+  const res = execute(
+    `INSERT INTO tax_slabs (slab_name, marital_status, min_annual_income, max_annual_income, tax_rate_percent, is_active)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [
+      slabName,
+      maritalStatus || 'single',
+      Number(minAnnualIncome),
+      maxAnnualIncome === null || maxAnnualIncome === '' || maxAnnualIncome === undefined
+        ? null
+        : Number(maxAnnualIncome),
+      Number(taxRatePercent),
+      isActive ? 1 : 0,
+    ]
+  );
+  return res.insertId;
+}
+
+export async function updateTaxSlab(id, fields) {
+  execute(
+    `UPDATE tax_slabs
+     SET slab_name = ?, marital_status = ?, min_annual_income = ?, max_annual_income = ?, tax_rate_percent = ?, is_active = ?
+     WHERE id = ?`,
+    [
+      fields.slabName,
+      fields.maritalStatus || 'single',
+      Number(fields.minAnnualIncome),
+      fields.maxAnnualIncome === null ||
+      fields.maxAnnualIncome === '' ||
+      fields.maxAnnualIncome === undefined
+        ? null
+        : Number(fields.maxAnnualIncome),
+      Number(fields.taxRatePercent),
+      fields.isActive ? 1 : 0,
+      id,
+    ]
+  );
+}
+
+export async function deleteTaxSlab(id) {
+  execute('DELETE FROM tax_slabs WHERE id = ?', [id]);
+}
+
+export async function getPayrollSettings() {
+  let row = queryOne('SELECT * FROM payroll_settings WHERE id = 1');
+  if (!row) {
+    execute('INSERT OR IGNORE INTO payroll_settings (id) VALUES (1)');
+    row = queryOne('SELECT * FROM payroll_settings WHERE id = 1');
+  }
+  return row;
+}
+
+export async function updatePayrollSettings(fields) {
+  execute(
+    `UPDATE payroll_settings
+     SET company_name = ?, company_pan = ?, company_ssf_code = ?,
+         fiscal_year = ?, calendar_mode = ?, current_bs_year = ?, current_bs_month = ?,
+         working_days_per_month = ?, overtime_multiplier = ?,
+         ssf_employee_percent = ?, ssf_employer_percent = ?,
+         epf_employee_percent = ?, epf_employer_percent = ?,
+         cit_max_annual_limit = ?,
+         dashain_bonus_enabled = ?, dashain_bonus_month_bs = ?, dashain_bonus_multiplier = ?,
+         default_allowance_housing = ?, default_allowance_transport = ?, default_allowance_medical = ?,
+         default_bank_format = ?,
+         updated_at = datetime('now')
+     WHERE id = 1`,
+    [
+      fields.company_name,
+      fields.company_pan,
+      fields.company_ssf_code,
+      fields.fiscal_year,
+      fields.calendar_mode,
+      Number(fields.current_bs_year),
+      Number(fields.current_bs_month),
+      Number(fields.working_days_per_month),
+      Number(fields.overtime_multiplier),
+      Number(fields.ssf_employee_percent),
+      Number(fields.ssf_employer_percent),
+      Number(fields.epf_employee_percent),
+      Number(fields.epf_employer_percent),
+      Number(fields.cit_max_annual_limit),
+      fields.dashain_bonus_enabled ? 1 : 0,
+      Number(fields.dashain_bonus_month_bs),
+      Number(fields.dashain_bonus_multiplier),
+      Number(fields.default_allowance_housing),
+      Number(fields.default_allowance_transport),
+      Number(fields.default_allowance_medical),
+      fields.default_bank_format,
+    ]
+  );
+  return getPayrollSettings();
 }
 
 export async function listAuditLogs(limit = 100) {

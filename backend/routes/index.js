@@ -1,4 +1,6 @@
 import express from 'express';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import rateLimit from 'express-rate-limit';
 import {
   bootstrapAdmin,
@@ -31,23 +33,33 @@ import {
   getDashboardSummary,
   getDepartments,
   getDesignations,
+  getSettings,
   getTaxSlabs,
   postDepartment,
   postDesignation,
+  postTaxSlab,
+  putSettings,
+  putTaxSlab,
   removeDepartment,
+  removeTaxSlab,
 } from '../controllers/orgController.js';
 import {
+  downloadBulkPayslipsPdf,
   downloadPayslipPdf,
+  getAdvances,
   getBonusesDeductions,
   getPayrolls,
   getPayslipDetail,
   getPayslips,
+  patchAdvanceStatus,
   patchFinalizePayroll,
+  postAdvance,
   postBonus,
   postDeduction,
   postGeneratePayroll,
   postPayment,
   putAdjustPayroll,
+  removeAdvance,
 } from '../controllers/payrollController.js';
 import { requireRole, verifyToken } from '../middleware/authMiddleware.js';
 
@@ -61,9 +73,16 @@ const authLimiter = rateLimit({
   message: { error: 'Too many authentication attempts. Please try again later.' },
 });
 
-// Public Health & Auth Setup
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Public Health, Proposal PDF & Auth Setup
 router.get('/health', (_req, res) => {
   res.json({ ok: true, service: 'salaryall-api' });
+});
+router.get('/proposal/pdf', (_req, res) => {
+  const proposalPath = path.resolve(__dirname, '..', 'assets', 'SalaryPayroll_Project_Proposal.pdf');
+  res.download(proposalPath, 'SalaryPayroll_Project_Proposal.pdf');
 });
 router.get('/auth/setup-status', getSetupStatus);
 router.post('/auth/bootstrap-admin', authLimiter, bootstrapAdmin);
@@ -73,7 +92,7 @@ router.post('/auth/login', authLimiter, login);
 router.get('/auth/me', verifyToken, me);
 router.put('/auth/change-password', verifyToken, changePassword);
 
-// Organization & Reports
+// Organization, Tax Slabs, Settings & Reports
 router.get('/departments', verifyToken, getDepartments);
 router.post('/departments', verifyToken, requireRole('admin'), postDepartment);
 router.delete('/departments/:id', verifyToken, requireRole('admin'), removeDepartment);
@@ -82,6 +101,13 @@ router.get('/designations', verifyToken, getDesignations);
 router.post('/designations', verifyToken, requireRole('admin'), postDesignation);
 
 router.get('/tax-slabs', verifyToken, getTaxSlabs);
+router.post('/tax-slabs', verifyToken, requireRole('admin'), postTaxSlab);
+router.put('/tax-slabs/:id', verifyToken, requireRole('admin'), putTaxSlab);
+router.delete('/tax-slabs/:id', verifyToken, requireRole('admin'), removeTaxSlab);
+
+router.get('/settings', verifyToken, getSettings);
+router.put('/settings', verifyToken, requireRole('admin'), putSettings);
+
 router.get('/audit-logs', verifyToken, requireRole('admin'), getAuditLogs);
 router.get('/reports/dashboard', verifyToken, requireRole('admin'), getDashboardSummary);
 router.get('/reports/payroll.csv', verifyToken, requireRole('admin'), exportPayrollCsv);
@@ -106,7 +132,7 @@ router.post('/leaves', verifyToken, applyLeave);
 router.patch('/leaves/:id/review', verifyToken, requireRole('admin'), reviewLeave);
 router.patch('/leaves/:id/cancel', verifyToken, cancelOwnLeave);
 
-// Payroll, Bonuses, Deductions, Payments & Payslips
+// Payroll, Advances (Peski), Bonuses, Deductions, Payments & Payslips
 router.get('/payroll', verifyToken, getPayrolls);
 router.post('/payroll/generate', verifyToken, requireRole('admin'), postGeneratePayroll);
 router.put('/payroll/:id/adjust', verifyToken, requireRole('admin'), putAdjustPayroll);
@@ -117,7 +143,13 @@ router.get('/adjustments', verifyToken, requireRole('admin'), getBonusesDeductio
 router.post('/bonuses', verifyToken, requireRole('admin'), postBonus);
 router.post('/deductions', verifyToken, requireRole('admin'), postDeduction);
 
+router.get('/advances', verifyToken, requireRole('admin'), getAdvances);
+router.post('/advances', verifyToken, requireRole('admin'), postAdvance);
+router.patch('/advances/:id', verifyToken, requireRole('admin'), patchAdvanceStatus);
+router.delete('/advances/:id', verifyToken, requireRole('admin'), removeAdvance);
+
 router.get('/payslips', verifyToken, getPayslips);
+router.get('/payslips/bulk/pdf', verifyToken, requireRole('admin'), downloadBulkPayslipsPdf);
 router.get('/payslips/:id', verifyToken, getPayslipDetail);
 router.get('/payslips/:id/pdf', verifyToken, downloadPayslipPdf);
 

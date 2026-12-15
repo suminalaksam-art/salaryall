@@ -1,27 +1,33 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
-import { ArrowRight, CheckCircle2, Download, FileText } from 'lucide-react';
-import {
-  CalendarEventItem,
-  DashboardCalendarPanel,
-} from '../../components/DashboardCalendarPanel';
+  Activity,
+  AlertCircle,
+  Building2,
+  Calculator,
+  Calendar,
+  Check,
+  ChevronRight,
+  Clock,
+  Coins,
+  FileText,
+  Landmark,
+  Play,
+  Search,
+  ShieldCheck,
+  Users,
+  X,
+} from 'lucide-react';
 import { PayslipModal } from '../../components/PayslipModal';
+import { StatusBadge } from '../../components/StatusBadge';
 import { api, extractErrorMessage, formatMoney } from '../../services/api';
-import { ExportTable } from '../../services/exportTable';
 import {
-  AttendanceRecord,
+  AuditLog,
+  EmployeeRecord,
   LeaveRequest,
   PayrollRecord,
-  TaxSlab,
+  PayrollSettings,
 } from '../../types/api';
+import { formatBsAdPeriod } from '../../utils/nepaliCalendar';
 
 interface DashboardData {
   kpis: {
@@ -32,527 +38,1092 @@ interface DashboardData {
     latestGrossPayroll: number;
     latestNetPayroll: number;
     latestTaxWithheld: number;
+    latestSsfLiability: number;
+    latestEpfLiability: number;
+    latestCitLiability: number;
+    activeAdvancesTotal: number;
   };
-  monthlyTrend: Array<{
-    period: string;
-    gross: number;
-    net: number;
-    tax: number;
-    headcount: number;
-  }>;
-  deptBreakdown: Array<{
-    department: string;
-    headcount: number;
-    monthlyCommitment: number;
-  }>;
+  settings?: PayrollSettings;
+}
+
+interface PayrollBatchCard {
+  key: string;
+  year: number;
+  month: number;
+  periodLabel: string;
+  statusGroup: 'paid' | 'pending';
+  statusLabel: string;
+  rows: PayrollRecord[];
+  gross: number;
+  net: number;
+  generatedLabel: string;
 }
 
 interface AdminDashboardPageProps {
-  onNavigateTab?: (tabId: string) => void;
+  onSelectRoute?: (routeId: string) => void;
 }
 
-export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNavigateTab }) => {
+const ACTION_LABELS: Record<string, string> = {
+  USER_LOGIN: 'Signed in to payroll workspace',
+  ADMIN_BOOTSTRAPPED: 'Initialized organization administrator',
+  EMPLOYEE_ONBOARDED: 'Added new employee profile',
+  EMPLOYEE_UPDATED: 'Updated staff profile & statutory IDs',
+  EMPLOYEE_STATUS_UPDATED: 'Updated staff employment status',
+  SALARY_STRUCTURE_UPDATED: 'Updated employee salary structure',
+  PAYROLL_GENERATED: 'Generated monthly payroll draft',
+  PAYROLL_ADJUSTED: 'Adjusted draft payroll entry',
+  PAYROLL_FINALIZED: 'Finalized payroll & issued payslips',
+  PAYMENT_RECORDED: 'Disbursed employee salary',
+  LEAVE_REVIEWED: 'Reviewed leave request',
+  PAYROLL_SETTINGS_UPDATED: 'Updated Nepal payroll & statutory settings',
+  TAX_SLAB_CREATED: 'Added IRD TDS tax slab',
+  TAX_SLAB_UPDATED: 'Updated IRD TDS tax slab',
+  DEPARTMENT_CREATED: 'Created department',
+  DEPARTMENT_DELETED: 'Removed department',
+  ADVANCE_CREATED: 'Issued Peski / staff advance',
+};
+
+function formatAuditTitle(log: AuditLog): string {
+  if (ACTION_LABELS[log.action]) {
+    return ACTION_LABELS[log.action];
+  }
+  const clean = (log.action || 'Activity').toLowerCase().replace(/_/g, ' ');
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
+}
+
+function formatShortTimestamp(raw?: string | null): string {
+  if (!raw) return 'Recently';
+  const normalized = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`;
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) return raw.slice(0, 16);
+  const datePart = parsed.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const timePart = parsed.toLocaleString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+  return `${datePart} · ${timePart}`;
+}
+
+export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onSelectRoute }) => {
   const [data, setData] = useState<DashboardData | null>(null);
   const [payrolls, setPayrolls] = useState<PayrollRecord[]>([]);
+  const [employees, setEmployees] = useState<EmployeeRecord[]>([]);
   const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
-  const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
-  const [taxSlabs, setTaxSlabs] = useState<TaxSlab[]>([]);
-  const [trendRange, setTrendRange] = useState<'all' | '6m'>('all');
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+
+  const now = new Date();
+  const defaultPeriod = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+  const [selectedPeriod, setSelectedPeriod] = useState<string>(defaultPeriod);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<'bank_transfer' | 'cash'>('bank_transfer');
+  const [activeBatchKey, setActiveBatchKey] = useState<string | null>(null);
+  const [detailsBatchKey, setDetailsBatchKey] = useState<string | null>(null);
   const [previewPayslipId, setPreviewPayslipId] = useState<number | null>(null);
+  const [confirmActionOpen, setConfirmActionOpen] = useState<'finalize' | 'disburse' | null>(null);
+
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    Promise.all([
-      api.get<DashboardData>('/reports/dashboard'),
-      api.get<{ payrolls: PayrollRecord[] }>('/payroll'),
-      api.get<{ leaveRequests: LeaveRequest[] }>('/leaves'),
-      api.get<{ attendance: AttendanceRecord[] }>('/attendance'),
-      api.get<{ taxSlabs: TaxSlab[] }>('/tax-slabs'),
-    ])
-      .then(([dashRes, payRes, lvRes, attRes, taxRes]) => {
-        if (cancelled) return;
-        setData(dashRes.data);
-        setPayrolls(payRes.data.payrolls || []);
-        setLeaves(lvRes.data.leaveRequests || []);
-        setAttendance(attRes.data.attendance || []);
-        setTaxSlabs(taxRes.data.taxSlabs || []);
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(extractErrorMessage(err, 'Unable to load dashboard analytics'));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+  const loadData = useCallback(async () => {
+    try {
+      const [dashRes, payRes, empRes, lvRes, logsRes] = await Promise.all([
+        api.get<DashboardData>('/reports/dashboard'),
+        api.get<{ payrolls: PayrollRecord[] }>('/payroll'),
+        api.get<{ employees: EmployeeRecord[] }>('/employees'),
+        api.get<{ leaveRequests: LeaveRequest[] }>('/leaves'),
+        api.get<{ logs: AuditLog[] }>('/audit-logs?limit=6'),
+      ]);
+      const rows = payRes.data.payrolls || [];
+      setData(dashRes.data);
+      setPayrolls(rows);
+      setEmployees(empRes.data.employees || []);
+      setLeaves(lvRes.data.leaveRequests || []);
+      setAuditLogs(logsRes.data.logs || []);
 
-    return () => {
-      cancelled = true;
-    };
+      if (rows.length > 0) {
+        const latestKey = `${rows[0].pay_year}-${String(rows[0].pay_month).padStart(2, '0')}`;
+        setSelectedPeriod((prev) => {
+          const hasExisting = rows.some(
+            (r) => `${r.pay_year}-${String(r.pay_month).padStart(2, '0')}` === prev
+          );
+          return hasExisting ? prev : latestKey;
+        });
+      }
+    } catch (err) {
+      setError(extractErrorMessage(err, 'Unable to load payroll dashboard'));
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const calendarEvents = useMemo<CalendarEventItem[]>(() => {
-    const items: CalendarEventItem[] = [];
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
 
-    for (const lv of leaves) {
-      items.push({
-        id: `leave-${lv.id}`,
-        date: lv.start_date,
-        endDate: lv.end_date,
-        title: `${lv.first_name} ${lv.last_name} · ${lv.leave_type_name}`,
-        subtitle: `${lv.status.toUpperCase()} · ${lv.total_days}d`,
-        kind: 'leave',
-      });
-    }
+  const batches = useMemo<PayrollBatchCard[]>(() => {
+    const map = new Map<string, PayrollBatchCard>();
 
-    for (const att of attendance.slice(0, 40)) {
-      items.push({
-        id: `att-${att.id}`,
-        date: att.attendance_date,
-        title: `${att.first_name} ${att.last_name}`,
-        subtitle: `${att.check_in || '--'} - ${att.check_out || '--'} · ${att.status}`,
-        kind: 'attendance',
-      });
-    }
-
-    // Group payroll cycles on the last day of their period month
-    const periodSeen = new Set<string>();
     for (const p of payrolls) {
-      const key = `${p.pay_year}-${String(p.pay_month).padStart(2, '0')}`;
-      if (periodSeen.has(key)) continue;
-      periodSeen.add(key);
-      const lastDay = new Date(p.pay_year, p.pay_month, 0).getDate();
-      items.push({
-        id: `pay-${key}`,
-        date: `${key}-${String(lastDay).padStart(2, '0')}`,
-        title: `Payroll Cycle ${key}`,
-        subtitle: `Status: ${p.status}`,
-        kind: 'payroll',
-      });
+      const statusGroup: 'paid' | 'pending' = p.status === 'paid' ? 'paid' : 'pending';
+      const key = `${p.pay_year}-${String(p.pay_month).padStart(2, '0')}-${statusGroup}`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.rows.push(p);
+        existing.gross += Number(p.gross_salary || 0);
+        existing.net += Number(p.net_salary || 0);
+      } else {
+        map.set(key, {
+          key,
+          year: p.pay_year,
+          month: p.pay_month,
+          periodLabel: formatBsAdPeriod(p.pay_year, p.pay_month, p.bs_year, p.bs_month),
+          statusGroup,
+          statusLabel: statusGroup === 'paid' ? 'Paid' : 'Pending',
+          rows: [p],
+          gross: Number(p.gross_salary || 0),
+          net: Number(p.net_salary || 0),
+          generatedLabel: formatShortTimestamp(p.created_at),
+        });
+      }
     }
 
-    return items;
-  }, [attendance, leaves, payrolls]);
+    const list = Array.from(map.values()).map((batch) => {
+      if (batch.statusGroup === 'pending') {
+        const allDraft = batch.rows.every((r) => r.status === 'draft');
+        const allFinal = batch.rows.every((r) => r.status === 'finalized');
+        return {
+          ...batch,
+          statusLabel: allDraft ? 'Draft' : allFinal ? 'Finalized' : 'Pending',
+        };
+      }
+      return batch;
+    });
+
+    return list.sort((a, b) =>
+      a.year !== b.year
+        ? b.year - a.year
+        : a.month !== b.month
+          ? b.month - a.month
+          : a.statusGroup === 'paid'
+            ? -1
+            : 1
+    );
+  }, [payrolls]);
+
+  const periodOptions = useMemo(() => {
+    const keys = new Set<string>();
+    const curYear = now.getFullYear();
+    const curMonth = now.getMonth() + 1;
+    for (let offset = -3; offset <= 1; offset++) {
+      const d = new Date(curYear, curMonth - 1 + offset, 1);
+      keys.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    }
+    for (const p of payrolls) {
+      keys.add(`${p.pay_year}-${String(p.pay_month).padStart(2, '0')}`);
+    }
+    return Array.from(keys)
+      .sort((a, b) => (a < b ? 1 : -1))
+      .map((key) => {
+        const [y, m] = key.split('-').map(Number);
+        return { key, label: formatBsAdPeriod(y, m) };
+      });
+  }, [payrolls]);
+
+  const [selYear, selMonth] = useMemo(() => {
+    const parts = selectedPeriod.split('-').map(Number);
+    return [parts[0] || now.getFullYear(), parts[1] || now.getMonth() + 1];
+  }, [selectedPeriod]);
+
+  const periodPayrolls = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return payrolls.filter((p) => {
+      if (p.pay_year !== selYear || p.pay_month !== selMonth) return false;
+      if (!q) return true;
+      return (
+        `${p.first_name} ${p.last_name}`.toLowerCase().includes(q) ||
+        p.employee_code.toLowerCase().includes(q) ||
+        p.department_name.toLowerCase().includes(q)
+      );
+    });
+  }, [payrolls, selYear, selMonth, searchQuery]);
+
+  const activeEmployeesFiltered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return employees.filter((e) => {
+      if (e.employment_status !== 'active') return false;
+      if (!q) return true;
+      return (
+        `${e.first_name} ${e.last_name}`.toLowerCase().includes(q) ||
+        e.employee_code.toLowerCase().includes(q) ||
+        e.department_name.toLowerCase().includes(q)
+      );
+    });
+  }, [employees, searchQuery]);
+
+  const panelSummary = useMemo(() => {
+    if (periodPayrolls.length > 0) {
+      const basic = periodPayrolls.reduce((s, r) => s + Number(r.basic_salary || 0), 0);
+      const allowances = periodPayrolls.reduce((s, r) => s + Number(r.total_allowances || 0), 0);
+      const overtime = periodPayrolls.reduce(
+        (s, r) => s + Number(r.overtime_pay || 0) + Number(r.total_bonuses || 0),
+        0
+      );
+      const gross = periodPayrolls.reduce((s, r) => s + Number(r.gross_salary || 0), 0);
+      const tax = periodPayrolls.reduce((s, r) => s + Number(r.tax_deduction || 0), 0);
+      const statutory = periodPayrolls.reduce(
+        (s, r) =>
+          s +
+          Number(r.ssf_employee || 0) +
+          Number(r.epf_employee || 0) +
+          Number(r.cit_deduction || 0),
+        0
+      );
+      const lopAndPeski = periodPayrolls.reduce(
+        (s, r) => s + Number(r.unpaid_leave_deduction || 0) + Number(r.advance_deduction || 0),
+        0
+      );
+      const otherDed = periodPayrolls.reduce((s, r) => s + Number(r.other_deductions || 0), 0);
+      const displayStatutory = statutory > 0 ? statutory : otherDed;
+      const net = periodPayrolls.reduce((s, r) => s + Number(r.net_salary || 0), 0);
+      const draftIds = periodPayrolls.filter((r) => r.status === 'draft').map((r) => r.id);
+      const finalizedRows = periodPayrolls.filter((r) => r.status === 'finalized');
+
+      return {
+        mode:
+          draftIds.length > 0
+            ? ('finalize' as const)
+            : finalizedRows.length > 0
+              ? ('disburse' as const)
+              : ('paid' as const),
+        count: periodPayrolls.length,
+        basic,
+        allowances,
+        overtime,
+        gross,
+        tax,
+        statutory: displayStatutory,
+        lopAndPeski,
+        net,
+        draftIds,
+        finalizedRows,
+      };
+    }
+
+    const basic = activeEmployeesFiltered.reduce((s, e) => s + Number(e.basic_salary || 0), 0);
+    const allowances = activeEmployeesFiltered.reduce(
+      (s, e) =>
+        s +
+        Number(e.housing_allowance || 0) +
+        Number(e.transport_allowance || 0) +
+        Number(e.medical_allowance || 0) +
+        Number(e.other_allowances || 0),
+      0
+    );
+    const gross = basic + allowances;
+    const ssfPct = Number(data?.settings?.ssf_employee_percent ?? 11);
+    const epfPct = Number(data?.settings?.epf_employee_percent ?? 10);
+    const statutory = activeEmployeesFiltered.reduce((s, e) => {
+      const b = Number(e.basic_salary || 0);
+      const ssf = Number(e.enroll_ssf) === 1 ? (b * ssfPct) / 100 : 0;
+      const epf = Number(e.enroll_epf) === 1 ? (b * epfPct) / 100 : 0;
+      const cit = Number(e.cit_monthly_amount || 0);
+      return s + ssf + epf + cit;
+    }, 0);
+    const net = Math.max(0, gross - statutory);
+    return {
+      mode: 'generate' as const,
+      count: activeEmployeesFiltered.length,
+      basic,
+      allowances,
+      overtime: 0,
+      gross,
+      tax: 0,
+      statutory,
+      lopAndPeski: 0,
+      net,
+      draftIds: [] as number[],
+      finalizedRows: [] as PayrollRecord[],
+    };
+  }, [periodPayrolls, activeEmployeesFiltered, data?.settings]);
+
+  const kpiMetrics = useMemo(() => {
+    const activeRoster = employees.filter((e) => e.employment_status === 'active');
+    const ssfEnrolledCount = activeRoster.filter((e) => Number(e.enroll_ssf) === 1).length;
+    const epfEnrolledCount = activeRoster.filter((e) => Number(e.enroll_epf) === 1).length;
+    const citEnrolledCount = activeRoster.filter(
+      (e) => Number(e.cit_monthly_amount || 0) > 0
+    ).length;
+    const epfCitEnrolledCount = activeRoster.filter(
+      (e) => Number(e.enroll_epf) === 1 || Number(e.cit_monthly_amount || 0) > 0
+    ).length;
+
+    const periodNetTotal = payrolls
+      .filter((p) => p.pay_year === selYear && p.pay_month === selMonth)
+      .reduce((s, p) => s + Number(p.net_salary || 0), 0);
+
+    const monthlyTotal =
+      periodNetTotal > 0
+        ? periodNetTotal
+        : Number(data?.kpis.latestNetPayroll || 0) || panelSummary.net;
+
+    const pendingAmount = payrolls
+      .filter((p) => p.status !== 'paid')
+      .reduce((s, p) => s + Number(p.net_salary || 0), 0);
+
+    const totalEmployees = data?.kpis.totalEmployees ?? employees.length;
+    const activeEmployees = data?.kpis.activeEmployees ?? activeRoster.length;
+
+    return {
+      totalEmployees,
+      activeEmployees,
+      pendingLeaves: leaves.filter((l) => l.status === 'pending').length,
+      monthlyTotal,
+      pendingAmount,
+      ssfEnrolledCount,
+      epfEnrolledCount,
+      citEnrolledCount,
+      epfCitEnrolledCount,
+      latestSsfLiability: Number(data?.kpis.latestSsfLiability || 0),
+      latestEpfCitLiability:
+        Number(data?.kpis.latestEpfLiability || 0) + Number(data?.kpis.latestCitLiability || 0),
+      periodLabel: formatBsAdPeriod(selYear, selMonth),
+    };
+  }, [data, employees, leaves, payrolls, selYear, selMonth, panelSummary.net]);
+
+  const executeProcessPayrollAction = async () => {
+    setError('');
+    setNotice('');
+    setSubmitting(true);
+    try {
+      if (panelSummary.mode === 'generate') {
+        const res = await api.post<{ message: string }>('/payroll/generate', {
+          month: selMonth,
+          year: selYear,
+          workingDays: data?.settings?.working_days_per_month || 26,
+        });
+        setNotice(res.data.message);
+      } else if (panelSummary.mode === 'finalize') {
+        const res = await api.patch<{ finalizedCount: number }>('/payroll/finalize', {
+          payrollIds: panelSummary.draftIds,
+        });
+        setNotice(
+          `Approved and finalized ${res.data.finalizedCount} payroll records for ${formatBsAdPeriod(
+            selYear,
+            selMonth
+          )}.`
+        );
+      } else if (panelSummary.mode === 'disburse') {
+        const today = new Date().toISOString().slice(0, 10);
+        await Promise.all(
+          panelSummary.finalizedRows.map((row) =>
+            api.post('/payments', {
+              payrollId: row.id,
+              paymentMethod,
+              transactionReference: `TXN-${row.pay_year}${String(row.pay_month).padStart(
+                2,
+                '0'
+              )}-${row.id}`,
+              paymentDate: today,
+            })
+          )
+        );
+        setNotice(
+          `Disbursed salary for ${panelSummary.finalizedRows.length} employees via ${
+            paymentMethod === 'bank_transfer' ? 'Bank Transfer' : 'Cash'
+          }.`
+        );
+      } else {
+        onSelectRoute?.('reports');
+        return;
+      }
+      setConfirmActionOpen(null);
+      await loadData();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePrimaryPanelClick = () => {
+    if (panelSummary.mode === 'finalize' || panelSummary.mode === 'disburse') {
+      setConfirmActionOpen(panelSummary.mode);
+      return;
+    }
+    void executeProcessPayrollAction();
+  };
+
+  const detailsBatch = useMemo(
+    () => batches.find((b) => b.key === detailsBatchKey) || null,
+    [batches, detailsBatchKey]
+  );
 
   if (loading) {
     return (
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-12 lg:col-span-8">
-          <div className="surface-card h-48 animate-pulse rounded-2xl sm:col-span-5" />
-          <div className="surface-card h-48 animate-pulse rounded-2xl sm:col-span-7" />
-          <div className="surface-card h-44 animate-pulse rounded-2xl sm:col-span-5" />
-          <div className="surface-card h-44 animate-pulse rounded-2xl sm:col-span-7" />
-          <div className="surface-card h-72 animate-pulse rounded-2xl sm:col-span-12" />
+      <div className="space-y-5">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {[1, 2, 3, 4].map((slot) => (
+            <div key={slot} className="surface-card h-28 animate-pulse rounded-2xl" />
+          ))}
         </div>
-        <div className="surface-card h-[540px] animate-pulse rounded-2xl lg:col-span-4" />
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="space-y-4">
+            <div className="surface-card h-56 animate-pulse rounded-2xl" />
+            <div className="surface-card h-64 animate-pulse rounded-2xl" />
+          </div>
+          <div className="surface-card h-[500px] animate-pulse rounded-2xl" />
+        </div>
       </div>
     );
   }
-
-  if (error || !data) {
-    return (
-      <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-        {error || 'No analytics data available'}
-      </div>
-    );
-  }
-
-  const { kpis, monthlyTrend, deptBreakdown } = data;
-  const activeRatio =
-    kpis.totalEmployees > 0
-      ? Math.round((kpis.activeEmployees / kpis.totalEmployees) * 100)
-      : 0;
-  const inactiveCount = Math.max(0, kpis.totalEmployees - kpis.activeEmployees);
-
-  // SVG Donut ring metrics
-  const radius = 42;
-  const circumference = 2 * Math.PI * radius;
-  const dashOffset = circumference - (activeRatio / 100) * circumference;
-
-  const recentPayStubs = payrolls.slice(0, 3);
-  const pendingLeaveItems = leaves.filter((l) => l.status === 'pending');
-
-  const chartData =
-    trendRange === '6m' ? monthlyTrend.slice(-6) : monthlyTrend;
-
-  const handleExportTrend = () => {
-    ExportTable.toCsv({
-      filename: `salaryall-payroll-trend-${new Date().toISOString().slice(0, 10)}.csv`,
-      columns: [
-        { header: 'Period', accessor: (r) => r.period },
-        { header: 'Headcount', accessor: (r) => r.headcount },
-        { header: 'Gross Payroll', accessor: (r) => Number(r.gross).toFixed(2) },
-        { header: 'Net Disbursed', accessor: (r) => Number(r.net).toFixed(2) },
-        { header: 'Tax Withheld', accessor: (r) => Number(r.tax).toFixed(2) },
-      ],
-      rows: chartData,
-    });
-  };
 
   return (
-    <div className="space-y-6">
-      {/* Bento Grid matching reference layout with warm login-page palette */}
-      <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-12">
-        {/* Left/Center Bento Columns */}
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-12 lg:col-span-8">
-          {/* 1. Active Workforce Donut Card */}
-          <div className="surface-card flex flex-col items-center justify-between rounded-2xl p-5 sm:col-span-5">
-            <div className="w-full text-center font-display text-sm font-semibold text-zinc-950">
-              Active Staff
-            </div>
+    <div className="space-y-5">
+      {/* Clean Page Heading */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="font-display text-xl font-bold tracking-tight text-[#0F172A] sm:text-2xl">
+            Payroll Dashboard
+          </h1>
+          <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
+            {data?.settings?.company_name || 'Organization'} · Fiscal Year{' '}
+            {data?.settings?.fiscal_year || '2083/84'} · {kpiMetrics.periodLabel}
+          </p>
+        </div>
 
-            <div className="relative my-3 flex items-center justify-center">
-              <svg className="h-28 w-28 -rotate-90" viewBox="0 0 100 100" aria-hidden="true">
-                <circle
-                  cx="50"
-                  cy="50"
-                  r={radius}
-                  fill="none"
-                  stroke="#FEE8E3"
-                  strokeWidth="9"
-                />
-                <circle
-                  cx="50"
-                  cy="50"
-                  r={radius}
-                  fill="none"
-                  stroke="#FF6B35"
-                  strokeWidth="9"
-                  strokeLinecap="round"
-                  strokeDasharray={circumference}
-                  strokeDashoffset={dashOffset}
-                />
-              </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="font-mono text-2xl font-bold text-zinc-950">
-                  {kpis.activeEmployees}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => onSelectRoute?.('employees')}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F172A] transition-colors hover:border-[#A7F3D0] hover:bg-[#ECFDF5] hover:text-[#047857]"
+          >
+            <Users className="h-3.5 w-3.5 text-[#10B981]" />
+            Manage Employees
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectRoute?.('payroll')}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#10B981] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#059669]"
+          >
+            <Play className="h-3.5 w-3.5" />
+            Full Payroll Run
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
+          <span>{error}</span>
+          <button type="button" onClick={() => setError('')} aria-label="Dismiss error">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+      {notice && (
+        <div className="flex items-center justify-between rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-2.5 text-xs font-semibold text-[#047857]">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice('')} aria-label="Dismiss notice">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Row 1: 4 Organized Summary Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="surface-card flex items-start gap-3.5 rounded-2xl p-4 sm:p-5">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] text-[#10B981]">
+            <Users className="h-5 w-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-medium text-slate-500">Total Employees</div>
+            <div className="font-mono mt-1 text-2xl font-bold text-[#0F172A]">
+              {kpiMetrics.totalEmployees}
+            </div>
+            <div className="mt-1 text-xs font-medium text-[#047857]">
+              {kpiMetrics.activeEmployees} active staff
+            </div>
+          </div>
+        </div>
+
+        <div className="surface-card flex items-start gap-3.5 rounded-2xl p-4 sm:p-5">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] text-[#10B981]">
+            <Coins className="h-5 w-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-medium text-slate-500">Monthly Payroll</div>
+            <div className="font-mono mt-1 truncate text-xl font-bold text-[#047857] sm:text-2xl">
+              {formatMoney(kpiMetrics.monthlyTotal)}
+            </div>
+            <div className="mt-1 flex items-center gap-1 text-xs text-slate-500">
+              {kpiMetrics.pendingAmount > 0 ? (
+                <span className="inline-flex items-center gap-1 font-medium text-amber-700">
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                  {formatMoney(kpiMetrics.pendingAmount)} pending
                 </span>
-                <span className="text-[11px] font-medium text-zinc-500">
-                  of {kpis.totalEmployees}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-center gap-4 text-xs text-zinc-600">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#FF6B35]" aria-hidden="true" />
-                Active ({kpis.activeEmployees})
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#FFB86A]" aria-hidden="true" />
-                Inactive ({inactiveCount})
-              </span>
-            </div>
-          </div>
-
-          {/* 2. Payroll Stubs & Latest Net Disbursement Split Card */}
-          <div className="surface-card relative flex overflow-hidden rounded-2xl sm:col-span-7">
-            <div className="flex flex-1 flex-col justify-between p-5">
-              <div>
-                <h2 className="font-display text-sm font-semibold text-zinc-950">
-                  Recent Payrolls
-                </h2>
-                <div className="mt-0.5 text-[11px] text-zinc-500">
-                  {kpis.latestPeriod !== 'N/A' ? `Latest cycle ${kpis.latestPeriod}` : 'Pay Periods'}
-                </div>
-
-                <ul className="mt-3 space-y-2">
-                  {recentPayStubs.length === 0 ? (
-                    <li className="text-xs text-zinc-500">No payroll runs yet.</li>
-                  ) : (
-                    recentPayStubs.map((stub) => (
-                      <li
-                        key={stub.id}
-                        className="flex items-center gap-2 text-xs font-medium text-zinc-800"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#FF6B35]" />
-                        <span className="truncate">
-                          {stub.pay_year}-{String(stub.pay_month).padStart(2, '0')} ·{' '}
-                          {stub.first_name}
-                        </span>
-                      </li>
-                    ))
-                  )}
-                </ul>
-              </div>
-
-              <div className="mt-4">
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab?.('payroll')}
-                  className="whitespace-nowrap rounded-xl bg-[#FF6B35] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#FE6733]"
-                >
-                  View All
-                </button>
-              </div>
-            </div>
-
-            {/* Curved Accent Wedge */}
-            <div className="relative flex w-44 shrink-0 flex-col items-center justify-center rounded-l-[56px] bg-gradient-to-br from-[#FF6B35] to-[#FFB86A] px-4 py-5 text-center text-white sm:w-48">
-              <div className="text-[11px] font-medium text-white/90">Latest Net Payroll</div>
-              <div className="font-mono mt-1 text-xl font-bold tracking-tight text-white">
-                {formatMoney(kpis.latestNetPayroll)}
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const withSlip = payrolls.find((p) => p.payslip_id);
-                  if (withSlip?.payslip_id) {
-                    setPreviewPayslipId(withSlip.payslip_id);
-                  } else {
-                    onNavigateTab?.('payroll');
-                  }
-                }}
-                className="mt-2.5 text-xs font-semibold text-white underline-offset-2 hover:underline"
-              >
-                View Details
-              </button>
-            </div>
-          </div>
-
-          {/* 3. Pending Leave Approvals Accent Card */}
-          <div className="flex flex-col justify-between rounded-2xl bg-gradient-to-br from-[#FF6B35] to-[#FE6733] p-5 text-white shadow-[0_12px_28px_-14px_rgba(255,107,53,0.55)] sm:col-span-5">
-            <div>
-              <h2 className="font-display text-sm font-semibold text-white">Leave Queue</h2>
-              <p className="mt-0.5 text-xs text-white/90">
-                {pendingLeaveItems.length > 0
-                  ? `${pendingLeaveItems.length} request${pendingLeaveItems.length === 1 ? '' : 's'} awaiting review`
-                  : 'All leave requests reviewed'}
-              </p>
-              <div className="mt-3 inline-flex rounded-lg bg-white/20 px-2.5 py-1 font-mono text-xs font-semibold text-white">
-                {pendingLeaveItems[0]
-                  ? `${pendingLeaveItems[0].first_name} · ${pendingLeaveItems[0].total_days}d`
-                  : 'Queue Clear'}
-              </div>
-            </div>
-
-            <div className="mt-4 flex items-center justify-between">
-              <div className="font-mono text-2xl font-bold text-white">
-                {kpis.pendingLeaves}
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigateTab?.('attendance')}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#C94518] transition-transform hover:scale-105"
-                aria-label="Review leave requests"
-              >
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-
-          {/* 4. Tax Brackets & Documents Card */}
-          <div className="surface-card flex items-center justify-between gap-4 rounded-2xl p-5 sm:col-span-7">
-            <div className="flex flex-1 flex-col justify-between">
-              <div>
-                <h2 className="font-display text-sm font-semibold text-zinc-950">Tax Slabs</h2>
-                <ul className="mt-3 space-y-1.5">
-                  {taxSlabs.slice(0, 3).map((slab) => (
-                    <li
-                      key={slab.id}
-                      className="flex items-center justify-between gap-2 text-xs text-zinc-700"
-                    >
-                      <span className="inline-flex items-center gap-1.5 truncate">
-                        <FileText className="h-3.5 w-3.5 shrink-0 text-[#FF6B35]" />
-                        <span className="truncate">{slab.slab_name}</span>
-                      </span>
-                      <span className="font-mono font-semibold text-zinc-950">
-                        {Number(slab.tax_rate_percent)}%
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div className="mt-4">
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab?.('org')}
-                  className="whitespace-nowrap rounded-xl bg-[#FF6B35] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#FE6733]"
-                >
-                  View All
-                </button>
-              </div>
-            </div>
-
-            {/* Warm Custom Inline SVG Document Graphic */}
-            <div className="hidden shrink-0 sm:block" aria-hidden="true">
-              <svg width="108" height="96" viewBox="0 0 108 96" fill="none">
-                <rect x="8" y="14" width="52" height="66" rx="8" fill="#FAF8F5" stroke="#E5E2DC" />
-                <rect x="24" y="6" width="54" height="72" rx="8" fill="#FFFFFF" stroke="#E5E2DC" />
-                <rect x="34" y="18" width="26" height="5" rx="2.5" fill="#FFB86A" />
-                <rect x="34" y="29" width="34" height="4" rx="2" fill="#E5E2DC" />
-                <rect x="34" y="38" width="30" height="4" rx="2" fill="#E5E2DC" />
-                <rect x="34" y="51" width="34" height="16" rx="4" fill="#FEE8E3" />
-                <text
-                  x="51"
-                  y="62"
-                  textAnchor="middle"
-                  fill="#C94518"
-                  fontSize="9"
-                  fontWeight="700"
-                  fontFamily="monospace"
-                >
-                  TAX
-                </text>
-                <circle cx="88" cy="24" r="10" fill="#FFB86A" />
-                <path
-                  d="M84 24.5L87 27.5L93 21.5"
-                  stroke="#18181B"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </div>
-          </div>
-
-          {/* 5. Payroll Trend Smooth Area Chart */}
-          <div className="surface-card rounded-2xl p-5 sm:col-span-12">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="font-display text-sm font-semibold text-zinc-950">
-                  Monthly Payroll Trend
-                </h2>
-                <p className="mt-0.5 text-xs text-zinc-500">
-                  Gross compensation and net disbursement curve
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <select
-                  value={trendRange}
-                  onChange={(e) => setTrendRange(e.target.value as 'all' | '6m')}
-                  aria-label="Filter payroll trend range"
-                  className="input-modern rounded-xl px-3 py-1.5 text-xs font-medium"
-                >
-                  <option value="all">All Cycles</option>
-                  <option value="6m">Last 6 Months</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={handleExportTrend}
-                  disabled={chartData.length === 0}
-                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#CDCED1] bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-[#FAF8F5] disabled:opacity-50"
-                  title="Download trend CSV"
-                >
-                  <Download className="h-3.5 w-3.5 text-[#FF6B35]" />
-                  Export
-                </button>
-              </div>
-            </div>
-
-            <div className="mt-4 h-64 w-full">
-              {chartData.length === 0 ? (
-                <div className="flex h-full flex-col items-center justify-center gap-3 rounded-xl bg-[#FAF8F5] text-center">
-                  <p className="text-sm text-zinc-500">
-                    Generate a payroll run to view monthly trends.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab?.('payroll')}
-                    className="whitespace-nowrap rounded-xl bg-[#FF6B35] px-4 py-2 text-xs font-semibold text-white hover:bg-[#FE6733]"
-                  >
-                    Go to Payroll Cycle
-                  </button>
-                </div>
               ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={chartData}>
-                    <defs>
-                      <linearGradient id="coralAreaFill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#FF6B35" stopOpacity={0.32} />
-                        <stop offset="95%" stopColor="#FFB86A" stopOpacity={0.02} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#ECE8E1" vertical={false} />
-                    <XAxis dataKey="period" tick={{ fontSize: 12, fill: '#71717A' }} />
-                    <YAxis tick={{ fontSize: 12, fill: '#71717A' }} />
-                    <Tooltip
-                      formatter={(val: unknown) => formatMoney(Number(val))}
-                      contentStyle={{
-                        borderColor: '#E5E2DC',
-                        borderRadius: '12px',
-                        fontSize: '12px',
-                        boxShadow: '0 8px 24px -10px rgba(24,24,27,0.12)',
-                      }}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="gross"
-                      name="Gross Payroll"
-                      stroke="#18181B"
-                      strokeWidth={2}
-                      fill="none"
-                      dot={{ r: 3, fill: '#18181B' }}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="net"
-                      name="Net Disbursed"
-                      stroke="#FF6B35"
-                      strokeWidth={2.5}
-                      fillOpacity={1}
-                      fill="url(#coralAreaFill)"
-                      dot={{ r: 4, fill: '#FF6B35', stroke: '#FFFFFF', strokeWidth: 2 }}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
+                <span className="truncate">{kpiMetrics.periodLabel}</span>
               )}
             </div>
           </div>
         </div>
 
-        {/* Right Tall Panel: Interactive Calendar & Day Schedule */}
-        <div className="lg:col-span-4">
-          <DashboardCalendarPanel
-            events={calendarEvents}
-            actionLabel="Manage Attendance & Leaves"
-            onActionClick={() => onNavigateTab?.('attendance')}
-          />
+        <div className="surface-card flex items-start gap-3.5 rounded-2xl p-4 sm:p-5">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] text-[#10B981]">
+            <ShieldCheck className="h-5 w-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-medium text-slate-500">SSF Enrollment (31%)</div>
+            <div className="font-mono mt-1 text-2xl font-bold text-[#0F172A]">
+              {kpiMetrics.ssfEnrolledCount}
+              <span className="ml-1 text-xs font-medium text-slate-500">
+                / {kpiMetrics.activeEmployees}
+              </span>
+            </div>
+            <div className="mt-1 truncate text-xs text-slate-500">
+              {kpiMetrics.latestSsfLiability > 0
+                ? `${formatMoney(kpiMetrics.latestSsfLiability)} latest period`
+                : `${data?.settings?.ssf_employee_percent ?? 11}% staff + ${
+                    data?.settings?.ssf_employer_percent ?? 20
+                  }% employer`}
+            </div>
+          </div>
+        </div>
+
+        <div className="surface-card flex items-start gap-3.5 rounded-2xl p-4 sm:p-5">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] text-[#10B981]">
+            <Landmark className="h-5 w-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-medium text-slate-500">EPF &amp; CIT Enrollment</div>
+            <div className="font-mono mt-1 text-2xl font-bold text-[#0F172A]">
+              {kpiMetrics.epfCitEnrolledCount}
+            </div>
+            <div className="mt-1 truncate text-xs text-slate-500">
+              {kpiMetrics.epfEnrolledCount} EPF · {kpiMetrics.citEnrolledCount} CIT
+              {kpiMetrics.latestEpfCitLiability > 0
+                ? ` · ${formatMoney(kpiMetrics.latestEpfCitLiability)}`
+                : ''}
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Department Commitment Strip */}
-      <div className="surface-card rounded-2xl p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display text-sm font-semibold text-zinc-950">
-              Department Monthly Commitment
-            </h2>
-            <p className="mt-0.5 text-xs text-zinc-500">
-              Active base + allowance run-rate by department
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigateTab?.('org')}
-            className="text-xs font-semibold text-[#C94518] hover:underline"
-          >
-            Manage Departments
-          </button>
+      {/* Row 2: Payroll Summaries & Recent Activities (Left) + Process Payroll Panel (Right) */}
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="min-w-0 space-y-5">
+          {/* Section A: Payroll Summaries */}
+          <section className="space-y-3" aria-label="Payroll summaries">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-sm font-bold text-[#0F172A]">
+                Payroll Summaries
+              </h2>
+              <button
+                type="button"
+                onClick={() => onSelectRoute?.('reports')}
+                className="text-xs font-semibold text-[#047857] hover:underline"
+              >
+                Payslips &amp; Reports
+              </button>
+            </div>
+
+            {batches.length > 0 ? (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {batches.slice(0, 4).map((batch) => {
+                  const isSelected = activeBatchKey === batch.key;
+                  return (
+                    <div
+                      key={batch.key}
+                      onClick={() => {
+                        setActiveBatchKey(batch.key);
+                        setSelectedPeriod(
+                          `${batch.year}-${String(batch.month).padStart(2, '0')}`
+                        );
+                      }}
+                      className={`surface-card cursor-pointer rounded-2xl p-4 transition-all ${
+                        isSelected
+                          ? 'border-[#10B981] ring-2 ring-[#A7F3D0]'
+                          : 'hover:border-[#A7F3D0]'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-sm font-semibold text-[#0F172A]">
+                            <Calendar className="h-4 w-4 shrink-0 text-[#10B981]" />
+                            <span className="truncate">{batch.periodLabel}</span>
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-500">
+                            {batch.generatedLabel}
+                          </div>
+                        </div>
+                        <StatusBadge status={batch.statusLabel.toLowerCase()} />
+                      </div>
+
+                      <div className="mt-3.5 grid grid-cols-3 gap-2 border-y border-[#E2E8F0] py-3 text-xs">
+                        <div>
+                          <div className="text-[11px] text-slate-500">Staff</div>
+                          <div className="font-mono mt-0.5 font-semibold text-[#0F172A]">
+                            {batch.rows.length}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] text-slate-500">Gross</div>
+                          <div className="font-mono mt-0.5 truncate font-semibold text-[#0F172A]">
+                            {formatMoney(batch.gross)}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] text-slate-500">Net Pay</div>
+                          <div className="font-mono mt-0.5 truncate font-bold text-[#047857]">
+                            {formatMoney(batch.net)}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-3 flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-slate-500">
+                          Click card to inspect in calculator
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDetailsBatchKey(batch.key);
+                          }}
+                          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 text-xs font-semibold text-[#047857] transition-colors hover:bg-[#A7F3D0]/50"
+                        >
+                          View Details
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="surface-card flex flex-col items-center justify-center rounded-2xl px-6 py-10 text-center">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] text-[#10B981]">
+                  <Calculator className="h-5 w-5" />
+                </div>
+                <h3 className="font-display mt-3 text-sm font-bold text-[#0F172A]">
+                  No Payroll Runs Generated Yet
+                </h3>
+                <p className="mt-1 max-w-md text-xs text-slate-500">
+                  {kpiMetrics.activeEmployees > 0
+                    ? `${kpiMetrics.activeEmployees} active employee(s) are ready with an estimated monthly base of ${formatMoney(panelSummary.gross)}. Generate your first draft for ${kpiMetrics.periodLabel}.`
+                    : 'Add active employees and salary structures first, then generate your monthly payroll draft.'}
+                </p>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                  {kpiMetrics.activeEmployees === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => onSelectRoute?.('employees')}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#10B981] px-4 py-2 text-xs font-semibold text-white hover:bg-[#059669]"
+                    >
+                      <Users className="h-3.5 w-3.5" />
+                      Add First Employee
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => void executeProcessPayrollAction()}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#10B981] px-4 py-2 text-xs font-semibold text-white hover:bg-[#059669] disabled:opacity-50"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      Generate {kpiMetrics.periodLabel} Draft
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Section B: Recent Activities & Pending Approvals */}
+          <section className="surface-card overflow-hidden rounded-2xl" aria-label="Recent activities">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] px-5 py-3.5">
+              <div className="flex items-center gap-2">
+                <Activity className="h-4 w-4 text-[#10B981]" />
+                <h2 className="font-display text-sm font-bold text-[#0F172A]">
+                  Recent Activities
+                </h2>
+              </div>
+              {kpiMetrics.pendingLeaves > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onSelectRoute?.('attendance')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                >
+                  <Clock className="h-3 w-3" />
+                  {kpiMetrics.pendingLeaves} pending leave{kpiMetrics.pendingLeaves === 1 ? '' : 's'}
+                </button>
+              )}
+            </div>
+
+            {auditLogs.length === 0 ? (
+              <div className="px-5 py-8 text-center text-xs text-slate-500">
+                No recent payroll or administrative activity recorded yet.
+              </div>
+            ) : (
+              <div className="divide-y divide-[#E2E8F0]">
+                {auditLogs.map((log) => (
+                  <div
+                    key={log.id}
+                    className="flex items-center justify-between gap-4 px-5 py-3 text-xs transition-colors hover:bg-[#ECFDF5]/35"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-semibold text-[#0F172A]">
+                        {formatAuditTitle(log)}
+                      </div>
+                      <div className="mt-0.5 truncate text-[11px] text-slate-500">
+                        {log.actor_email || 'System'}
+                        {log.entity_name ? ` · ${log.entity_name.replace(/_/g, ' ')}` : ''}
+                      </div>
+                    </div>
+                    <span className="font-mono shrink-0 text-[11px] text-slate-500">
+                      {formatShortTimestamp(log.created_at)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </div>
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          {deptBreakdown.map((dept) => (
-            <div
-              key={dept.department}
-              className="rounded-xl bg-[#FAF8F5] px-4 py-3"
-            >
-              <div className="truncate text-xs font-semibold text-zinc-950">
-                {dept.department}
+
+        {/* Right Column: Process Payroll Quick Action Panel */}
+        <div className="surface-card overflow-hidden rounded-2xl">
+          <div className="flex items-center gap-2.5 bg-[#10B981] px-4 py-3.5 text-white">
+            <Calculator className="h-4 w-4 shrink-0" />
+            <h2 className="font-display text-sm font-bold tracking-wide">
+              Process Payroll
+            </h2>
+          </div>
+
+          <div className="space-y-3 p-4">
+            <div className="relative">
+              <Calendar className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#10B981]" />
+              <select
+                value={selectedPeriod}
+                onChange={(e) => {
+                  setSelectedPeriod(e.target.value);
+                  setActiveBatchKey(null);
+                }}
+                aria-label="Select payroll month"
+                className="input-modern w-full rounded-xl py-2 pl-9 pr-3 text-xs font-semibold"
+              >
+                {periodOptions.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Filter by employee or department..."
+                aria-label="Search employee in payroll batch"
+                className="input-modern w-full rounded-xl py-2 pl-9 pr-3 text-xs"
+              />
+            </div>
+
+            <div className="flex items-center justify-between rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2.5">
+              <span className="text-xs font-semibold text-[#0F172A]">Selected Employees</span>
+              <span className="font-mono text-sm font-bold text-[#047857]">
+                {panelSummary.count}
+              </span>
+            </div>
+
+            <div className="space-y-1.5 pt-1 text-xs">
+              <div className="font-display text-xs font-bold text-[#0F172A]">
+                Earnings Summary
               </div>
-              <div className="font-mono mt-1 text-base font-bold text-[#C94518]">
-                {formatMoney(dept.monthlyCommitment)}
+              <div className="flex items-center justify-between text-slate-600">
+                <span>Basic Salary</span>
+                <span className="font-mono font-medium text-[#0F172A]">
+                  {formatMoney(panelSummary.basic)}
+                </span>
               </div>
-              <div className="mt-0.5 text-[11px] text-zinc-500">
-                {dept.headcount} active staff
+              <div className="flex items-center justify-between text-slate-600">
+                <span>Allowances</span>
+                <span className="font-mono font-medium text-[#0F172A]">
+                  {formatMoney(panelSummary.allowances)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-slate-600">
+                <span>Overtime &amp; Bonus</span>
+                <span className="font-mono font-medium text-[#0F172A]">
+                  {formatMoney(panelSummary.overtime)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between border-t border-[#E2E8F0] pt-2 font-bold text-[#0F172A]">
+                <span>Gross Salary</span>
+                <span className="font-mono">{formatMoney(panelSummary.gross)}</span>
               </div>
             </div>
-          ))}
+
+            <div className="space-y-1.5 pt-1 text-xs">
+              <div className="font-display text-xs font-bold text-[#0F172A]">Deductions</div>
+              <div className="flex items-center justify-between text-slate-600">
+                <span>IRD TDS Tax</span>
+                <span className="font-mono font-medium text-[#0F172A]">
+                  {formatMoney(panelSummary.tax)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-slate-600">
+                <span>SSF / EPF / CIT</span>
+                <span className="font-mono font-medium text-[#0F172A]">
+                  {formatMoney(panelSummary.statutory)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-slate-600">
+                <span>LOP &amp; Peski</span>
+                <span className="font-mono font-medium text-[#0F172A]">
+                  {formatMoney(panelSummary.lopAndPeski)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2">
+                <span className="font-display text-xs font-bold text-[#047857]">Net Pay</span>
+                <span className="font-mono text-sm font-bold text-[#047857]">
+                  {formatMoney(panelSummary.net)}
+                </span>
+              </div>
+            </div>
+
+            <div className="pt-1">
+              <div className="text-xs font-bold text-[#0F172A]">Payment Method</div>
+              <div className="mt-2 flex items-center gap-4 text-xs font-medium text-slate-700">
+                <label className="inline-flex cursor-pointer items-center gap-2">
+                  <input
+                    type="radio"
+                    name="dashboardPaymentMethod"
+                    checked={paymentMethod === 'bank_transfer'}
+                    onChange={() => setPaymentMethod('bank_transfer')}
+                    className="h-4 w-4 accent-[#10B981]"
+                  />
+                  <span>Bank Transfer</span>
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-2">
+                  <input
+                    type="radio"
+                    name="dashboardPaymentMethod"
+                    checked={paymentMethod === 'cash'}
+                    onChange={() => setPaymentMethod('cash')}
+                    className="h-4 w-4 accent-[#10B981]"
+                  />
+                  <span>Cash</span>
+                </label>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={submitting || (panelSummary.mode === 'generate' && panelSummary.count === 0)}
+              onClick={handlePrimaryPanelClick}
+              className="mt-1 inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#10B981] px-4 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#059669] disabled:opacity-50"
+            >
+              {panelSummary.mode === 'generate' && <Play className="h-4 w-4 fill-current" />}
+              {(panelSummary.mode === 'finalize' || panelSummary.mode === 'disburse') && (
+                <Check className="h-4 w-4 stroke-[2.5]" />
+              )}
+              {panelSummary.mode === 'paid' && <FileText className="h-4 w-4" />}
+              {submitting
+                ? 'Processing...'
+                : panelSummary.mode === 'generate'
+                  ? 'Generate Payroll'
+                  : panelSummary.mode === 'finalize'
+                    ? `Approve Payroll (${panelSummary.draftIds.length})`
+                    : panelSummary.mode === 'disburse'
+                      ? `Disburse Salary (${panelSummary.finalizedRows.length})`
+                      : 'View Payslips & Reports'}
+            </button>
+          </div>
         </div>
       </div>
+
+      {/* Confirmation Dialog for Finalize / Disburse */}
+      {confirmActionOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xl">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] text-[#10B981]">
+                <Building2 className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="font-display text-base font-bold text-[#0F172A]">
+                  {confirmActionOpen === 'finalize'
+                    ? 'Approve & Finalize Payroll?'
+                    : 'Confirm Salary Disbursement?'}
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+                  {confirmActionOpen === 'finalize'
+                    ? `This will lock ${panelSummary.draftIds.length} draft entries for ${kpiMetrics.periodLabel}, update active Peski advance balances, and issue official payslips.`
+                    : `This will mark ${panelSummary.finalizedRows.length} finalized salaries totaling ${formatMoney(panelSummary.net)} as paid via ${paymentMethod === 'bank_transfer' ? 'Bank Transfer' : 'Cash'}.`}
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setConfirmActionOpen(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void executeProcessPayrollAction()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#10B981] px-4 py-2 text-xs font-semibold text-white hover:bg-[#059669] disabled:opacity-50"
+              >
+                <Check className="h-3.5 w-3.5" />
+                {submitting
+                  ? 'Processing...'
+                  : confirmActionOpen === 'finalize'
+                    ? 'Approve & Finalize'
+                    : 'Confirm Disbursement'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Batch Breakdown Modal */}
+      {detailsBatch && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="flex max-h-[85vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-xl">
+            <div className="flex items-center justify-between bg-[#0F172A] px-6 py-4 text-white">
+              <div>
+                <h3 className="font-display text-base font-bold">
+                  Payroll Batch · {detailsBatch.periodLabel}
+                </h3>
+                <p className="text-xs text-[#A7F3D0]">
+                  {detailsBatch.rows.length} employees · Net Total{' '}
+                  <span className="font-mono font-bold">{formatMoney(detailsBatch.net)}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailsBatchKey(null)}
+                className="rounded-lg p-1.5 text-slate-300 hover:bg-[#1E293B] hover:text-white"
+                aria-label="Close batch details"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-auto p-5">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] font-semibold text-slate-600">
+                    <th className="px-4 py-2.5">Employee</th>
+                    <th className="px-3 py-2.5 text-right">Basic</th>
+                    <th className="px-3 py-2.5 text-right">Allowances</th>
+                    <th className="px-3 py-2.5 text-right">Gross</th>
+                    <th className="px-3 py-2.5 text-right">TDS + Statutory</th>
+                    <th className="px-3 py-2.5 text-right">Net Pay</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-4 py-2.5 text-right">Payslip</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E2E8F0]">
+                  {detailsBatch.rows.map((r) => {
+                    const ded =
+                      Number(r.tax_deduction || 0) +
+                      Number(r.unpaid_leave_deduction || 0) +
+                      Number(r.other_deductions || 0);
+                    return (
+                      <tr key={r.id} className="hover:bg-[#ECFDF5]/40">
+                        <td className="px-4 py-2.5">
+                          <div className="font-semibold text-[#0F172A]">
+                            {r.first_name} {r.last_name}
+                          </div>
+                          <div className="font-mono text-[11px] text-slate-500">
+                            {r.employee_code} · {r.department_name}
+                          </div>
+                        </td>
+                        <td className="font-mono px-3 py-2.5 text-right text-slate-700">
+                          {formatMoney(r.basic_salary)}
+                        </td>
+                        <td className="font-mono px-3 py-2.5 text-right text-slate-700">
+                          {formatMoney(r.total_allowances)}
+                        </td>
+                        <td className="font-mono px-3 py-2.5 text-right font-medium text-[#0F172A]">
+                          {formatMoney(r.gross_salary)}
+                        </td>
+                        <td className="font-mono px-3 py-2.5 text-right text-slate-600">
+                          -{formatMoney(ded)}
+                        </td>
+                        <td className="font-mono px-3 py-2.5 text-right font-bold text-[#047857]">
+                          {formatMoney(r.net_salary)}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <StatusBadge status={r.status} />
+                        </td>
+                        <td className="px-4 py-2.5 text-right">
+                          {r.payslip_id ? (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewPayslipId(r.payslip_id)}
+                              className="inline-flex items-center gap-1 whitespace-nowrap font-semibold text-[#047857] hover:underline"
+                            >
+                              <FileText className="h-3.5 w-3.5 text-[#10B981]" />
+                              PDF
+                            </button>
+                          ) : (
+                            <span className="text-slate-400">Draft</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-[#E2E8F0] px-6 py-3.5">
+              <button
+                type="button"
+                onClick={() => setDetailsBatchKey(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDetailsBatchKey(null);
+                  onSelectRoute?.('payroll');
+                }}
+                className="rounded-xl bg-[#10B981] px-4 py-2 text-xs font-semibold text-white hover:bg-[#059669]"
+              >
+                Open Payroll Run
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <PayslipModal payslipId={previewPayslipId} onClose={() => setPreviewPayslipId(null)} />
     </div>

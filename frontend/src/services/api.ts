@@ -82,6 +82,12 @@ export const api = axios.create({
   timeout: 15000,
 });
 
+let unauthorizedHandler: ((message: string) => void) | null = null;
+
+export function setUnauthorizedHandler(handler: ((message: string) => void) | null) {
+  unauthorizedHandler = handler;
+}
+
 api.interceptors.request.use((config) => {
   if (inMemoryToken) {
     config.headers.Authorization = `Bearer ${inMemoryToken}`;
@@ -89,10 +95,28 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (axios.isAxiosError(error) && error.response?.status === 401) {
+      const reqUrl = String(error.config?.url || '');
+      const isPublicAuthCall =
+        reqUrl.includes('/auth/login') ||
+        reqUrl.includes('/auth/bootstrap-admin') ||
+        reqUrl.includes('/auth/setup-status');
+      if (!isPublicAuthCall && inMemoryToken) {
+        inMemoryToken = null;
+        unauthorizedHandler?.('Your session expired. Please sign in again.');
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
 export function formatMoney(amount: number | string | null | undefined): string {
   const num = Number(amount || 0);
-  return `$${num.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
+  return `NPR ${num.toLocaleString('en-IN', {
+    minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   })}`;
 }

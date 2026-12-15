@@ -1,31 +1,66 @@
-import React, { useState } from 'react';
-import { AlertTriangle, Eye, EyeOff, RefreshCw, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  Eye,
+  EyeOff,
+  Info,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+
+const REMEMBERED_EMAIL_KEY = 'salarypayroll_remembered_email';
 
 export const LoginPage: React.FC = () => {
   const {
     needsAdminSetup,
     loading,
     connectionError,
+    sessionNotice,
     login,
     bootstrapAdmin,
     refreshSetupStatus,
   } = useAuth();
 
-  const [portalRole, setPortalRole] = useState<'admin' | 'employee'>('admin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
   const [firstName, setFirstName] = useState('System');
   const [lastName, setLastName] = useState('Administrator');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [helpNotice, setHelpNotice] = useState<'forgot' | 'access' | null>(null);
+
+  useEffect(() => {
+    try {
+      const savedEmail = localStorage.getItem(REMEMBERED_EMAIL_KEY);
+      if (savedEmail) {
+        setEmail(savedEmail);
+        setRememberMe(true);
+      }
+    } catch {
+      // Ignore storage read failure
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setHelpNotice(null);
     setSubmitting(true);
     try {
+      try {
+        if (rememberMe && email.trim()) {
+          localStorage.setItem(REMEMBERED_EMAIL_KEY, email.trim());
+        } else {
+          localStorage.removeItem(REMEMBERED_EMAIL_KEY);
+        }
+      } catch {
+        // Ignore storage write failure
+      }
+
       if (needsAdminSetup) {
         await bootstrapAdmin({ email, password, firstName, lastName });
       } else {
@@ -40,23 +75,37 @@ export const LoginPage: React.FC = () => {
 
   return (
     <div className="bg-apricot-texture flex min-h-screen items-center justify-center px-4 py-10">
-      <div className="w-full max-w-[430px] rounded-3xl border border-white/80 bg-white px-9 py-10 shadow-[0_24px_60px_-18px_rgba(124,45,18,0.24)]">
+      <div className="w-full max-w-[400px] rounded-2xl border border-[#E2E8F0] bg-white px-8 py-9 shadow-[0_24px_60px_-18px_rgba(15,23,42,0.45)]">
+        {/* Centered Brand Mark & Welcome Header */}
         <div className="text-center">
-          <h1 className="font-display text-2xl font-bold tracking-tight text-zinc-950">
-            SALARY PAYROLL LOGIN
+          <div className="mx-auto mb-4 inline-flex items-center gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1.5">
+            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#10B981] text-white shadow-xs">
+              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <circle cx="9" cy="8.5" r="3" />
+                <circle cx="15.5" cy="10.5" r="2.5" opacity="0.85" />
+                <circle cx="10.5" cy="15.5" r="3.2" opacity="0.92" />
+              </svg>
+            </span>
+            <span className="text-xs font-bold tracking-tight text-[#0F172A]">SalaryPayroll</span>
+          </div>
+
+          <h1 className="font-display text-2xl font-bold tracking-tight text-[#0F172A]">
+            {needsAdminSetup ? 'Create admin account' : 'Welcome back'}
           </h1>
-          <p className="mt-2 text-xs font-semibold tracking-wide text-zinc-800 uppercase">
-            Login to manage your salary payroll
+          <p className="mt-1.5 text-sm text-slate-500">
+            {needsAdminSetup
+              ? 'Set up your primary payroll administrator account'
+              : 'Sign in to your account to continue'}
           </p>
         </div>
 
         {loading ? (
-          <div className="py-12 text-center text-sm text-zinc-500">
+          <div className="py-12 text-center text-sm text-slate-500">
             Connecting to payroll API...
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="mt-7 space-y-4">
-            {connectionError ? (
+          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+            {connectionError && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
                 <div className="flex items-center gap-1.5 font-semibold">
                   <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
@@ -77,41 +126,24 @@ export const LoginPage: React.FC = () => {
                   </button>
                 </div>
               </div>
-            ) : needsAdminSetup ? (
-              <div className="rounded-xl border border-[#FDBAAD] bg-[#FEE8E3]/70 p-3.5 text-xs text-zinc-900">
-                <div className="flex items-center gap-1.5 font-semibold text-[#C94518]">
-                  <ShieldCheck className="h-4 w-4 shrink-0 text-[#FF6B35]" />
+            )}
+
+            {!connectionError && needsAdminSetup && (
+              <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3.5 text-xs text-[#0F172A]">
+                <div className="flex items-center gap-1.5 font-semibold text-[#047857]">
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-[#10B981]" />
                   First-Run Administrator Setup
                 </div>
-                <p className="mt-1 text-zinc-700">
+                <p className="mt-1 text-slate-700">
                   No administrator account exists yet. Create your organization&apos;s primary
-                  admin credentials to initialize payroll access.
+                  credentials to initialize payroll access.
                 </p>
               </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-3 pb-1" role="group" aria-label="Account role">
-                <button
-                  type="button"
-                  onClick={() => setPortalRole('admin')}
-                  className={`rounded-xl px-4 py-2.5 text-sm font-semibold whitespace-nowrap transition-colors ${
-                    portalRole === 'admin'
-                      ? 'bg-[#FF6B35] text-white'
-                      : 'border border-[#FF6B35] bg-white text-zinc-950 hover:bg-[#FEE8E3]/40'
-                  }`}
-                >
-                  Admin
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPortalRole('employee')}
-                  className={`rounded-xl px-4 py-2.5 text-sm font-semibold whitespace-nowrap transition-colors ${
-                    portalRole === 'employee'
-                      ? 'bg-[#FF6B35] text-white'
-                      : 'border border-[#FF6B35] bg-white text-zinc-950 hover:bg-[#FEE8E3]/40'
-                  }`}
-                >
-                  Employee
-                </button>
+            )}
+
+            {sessionNotice && !error && (
+              <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2.5 text-xs font-medium text-[#047857]">
+                {sessionNotice}
               </div>
             )}
 
@@ -120,8 +152,7 @@ export const LoginPage: React.FC = () => {
                 <div className="font-semibold">{error}</div>
                 {!needsAdminSetup && error.toLowerCase().includes('invalid') && (
                   <p className="mt-1 text-[11px] text-red-600">
-                    Make sure you are entering the email and password (8+ chars) created during
-                    setup.
+                    Check your email and password and try again.
                   </p>
                 )}
               </div>
@@ -130,7 +161,7 @@ export const LoginPage: React.FC = () => {
             {needsAdminSetup && (
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-zinc-900">
+                  <label className="mb-1.5 block text-xs font-semibold text-[#0F172A]">
                     First Name
                   </label>
                   <input
@@ -142,7 +173,7 @@ export const LoginPage: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-zinc-900">
+                  <label className="mb-1.5 block text-xs font-semibold text-[#0F172A]">
                     Last Name
                   </label>
                   <input
@@ -157,19 +188,20 @@ export const LoginPage: React.FC = () => {
             )}
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-zinc-900">Email</label>
+              <label className="mb-1.5 block text-xs font-semibold text-[#0F172A]">Email</label>
               <input
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="Enter your Email"
+                placeholder="you@example.com"
+                autoComplete="email"
                 required
-                className="input-modern w-full rounded-xl px-3.5 py-2.5 text-sm placeholder:text-zinc-500"
+                className="input-modern w-full rounded-xl px-3.5 py-2.5 text-sm placeholder:text-slate-400"
               />
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-zinc-900">
+              <label className="mb-1.5 block text-xs font-semibold text-[#0F172A]">
                 {needsAdminSetup ? 'Create Password (min 8 chars)' : 'Password'}
               </label>
               <div className="relative">
@@ -178,14 +210,15 @@ export const LoginPage: React.FC = () => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   minLength={needsAdminSetup ? 8 : 1}
-                  placeholder="Enter your Password"
+                  placeholder="••••••••"
+                  autoComplete={needsAdminSetup ? 'new-password' : 'current-password'}
                   required
-                  className="input-modern w-full rounded-xl py-2.5 pl-3.5 pr-10 text-sm placeholder:text-zinc-500"
+                  className="input-modern w-full rounded-xl py-2.5 pl-3.5 pr-10 text-sm placeholder:text-slate-400"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute inset-y-0 right-0 flex items-center pr-3 text-zinc-500 hover:text-zinc-900 focus:outline-none"
+                  className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 transition-colors hover:text-[#0F172A] focus:outline-none"
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
                   {showPassword ? (
@@ -197,17 +230,76 @@ export const LoginPage: React.FC = () => {
               </div>
             </div>
 
+            {!needsAdminSetup && (
+              <div className="flex items-center justify-between pt-0.5 text-xs">
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={rememberMe}
+                  onClick={() => setRememberMe((prev) => !prev)}
+                  className="inline-flex items-center gap-2 text-slate-600 transition-colors hover:text-[#0F172A]"
+                >
+                  <span
+                    className={`flex h-4 w-4 items-center justify-center rounded-full transition-colors ${
+                      rememberMe
+                        ? 'bg-[#10B981] text-white'
+                        : 'border border-slate-300 bg-white text-transparent'
+                    }`}
+                  >
+                    <Check className="h-2.5 w-2.5 stroke-[3]" />
+                  </span>
+                  <span>Remember me for 30 days</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setHelpNotice((prev) => (prev === 'forgot' ? null : 'forgot'))
+                  }
+                  className="font-medium text-[#047857] transition-colors hover:text-[#10B981] hover:underline"
+                >
+                  Forgot password?
+                </button>
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={submitting}
-              className="mt-2 inline-flex w-full items-center justify-center whitespace-nowrap rounded-xl bg-[#FF6B35] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#FE6733] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF6B35] disabled:opacity-50"
+              className="mt-2 inline-flex w-full items-center justify-center whitespace-nowrap rounded-xl bg-gradient-to-r from-[#10B981] to-[#059669] px-4 py-3 text-sm font-semibold text-white shadow-sm transition-all hover:from-[#059669] hover:to-[#047857] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#10B981] disabled:opacity-50"
             >
               {submitting
-                ? 'Authenticating...'
+                ? 'Signing in...'
                 : needsAdminSetup
                   ? 'Initialize Admin Account'
-                  : 'Log In'}
+                  : 'Sign In'}
             </button>
+
+            {!needsAdminSetup && (
+              <p className="pt-1 text-center text-xs text-slate-500">
+                Don&apos;t have an account?{' '}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setHelpNotice((prev) => (prev === 'access' ? null : 'access'))
+                  }
+                  className="font-semibold text-[#047857] transition-colors hover:text-[#10B981] hover:underline"
+                >
+                  Request access
+                </button>
+              </p>
+            )}
+
+            {helpNotice && (
+              <div className="flex items-start gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2.5 text-[11px] leading-relaxed text-[#047857]">
+                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#10B981]" />
+                <span>
+                  {helpNotice === 'forgot'
+                    ? 'Ask your system administrator to issue a password reset, or update your password under Settings once signed in.'
+                    : 'Payroll accounts are provisioned internally. Contact your Payroll Administrator to receive sign-in credentials.'}
+                </span>
+              </div>
+            )}
           </form>
         )}
       </div>

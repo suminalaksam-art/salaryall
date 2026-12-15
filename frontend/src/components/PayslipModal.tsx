@@ -65,25 +65,25 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payslipId, onClose }
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="payslip-modal-title"
     >
-      <div className="w-full max-w-2xl rounded-2xl border border-[#E5E2DC] bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-[#E5E2DC] px-6 py-4">
+      <div className="w-full max-w-2xl rounded-2xl border border-[#E2E8F0] bg-white shadow-xl">
+        <div className="flex items-center justify-between rounded-t-2xl bg-[#0F172A] px-6 py-4 text-white">
           <div>
-            <h2 id="payslip-modal-title" className="font-display text-base font-semibold text-zinc-950">
+            <h2 id="payslip-modal-title" className="font-display text-base font-semibold text-white">
               Official Payslip Statement
             </h2>
-            <p className="font-mono text-xs text-zinc-500">
+            <p className="font-mono text-xs text-[#A7F3D0]">
               {payslip ? payslip.payslip_number : 'Loading...'}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-zinc-500 hover:bg-[#F1F1F1] hover:text-zinc-900"
+            className="rounded-lg p-1.5 text-slate-300 hover:bg-[#1E293B] hover:text-white"
             aria-label="Close payslip preview"
           >
             <X className="h-4 w-4" />
@@ -92,7 +92,7 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payslipId, onClose }
 
         <div className="max-h-[75vh] overflow-y-auto px-6 py-5">
           {loading && (
-            <div className="py-10 text-center text-sm text-zinc-500">Loading payslip...</div>
+            <div className="py-10 text-center text-sm text-slate-500">Loading payslip...</div>
           )}
           {error && (
             <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
@@ -102,25 +102,28 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payslipId, onClose }
 
           {!loading && payslip && (
             <div className="space-y-6">
-              <div className="grid grid-cols-1 gap-4 rounded-xl bg-[#FAF8F5] p-4 text-sm sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-sm sm:grid-cols-3">
                 <div>
-                  <div className="text-xs text-zinc-500">Employee</div>
-                  <div className="font-semibold text-zinc-950">
+                  <div className="text-xs text-slate-500">Employee</div>
+                  <div className="font-semibold text-[#0F172A]">
                     {payslip.first_name} {payslip.last_name}
                   </div>
-                  <div className="font-mono text-xs text-zinc-500">{payslip.employee_code}</div>
+                  <div className="font-mono text-xs text-slate-500">
+                    {payslip.employee_code}
+                    {payslip.pan_number ? ` · PAN ${payslip.pan_number}` : ''}
+                  </div>
                 </div>
                 <div>
-                  <div className="text-xs text-zinc-500">Department &amp; Role</div>
-                  <div className="font-medium text-zinc-950">{payslip.department_name}</div>
-                  <div className="text-xs text-zinc-500">{payslip.designation_title}</div>
+                  <div className="text-xs text-slate-500">Department &amp; Role</div>
+                  <div className="font-medium text-[#0F172A]">{payslip.department_name}</div>
+                  <div className="text-xs text-slate-500">{payslip.designation_title}</div>
                 </div>
                 <div>
-                  <div className="text-xs text-zinc-500">Pay Period</div>
-                  <div className="font-mono font-medium text-zinc-950">
+                  <div className="text-xs text-slate-500">Pay Period</div>
+                  <div className="font-mono font-medium text-[#0F172A]">
                     {String(payslip.pay_month).padStart(2, '0')}/{payslip.pay_year}
                   </div>
-                  <div className="text-xs capitalize text-zinc-500">
+                  <div className="text-xs capitalize text-slate-500">
                     Status: {payslip.status} · {payslip.working_days} working days
                   </div>
                 </div>
@@ -128,35 +131,35 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payslipId, onClose }
 
               <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
                 <div>
-                  <h3 className="border-b border-[#E5E2DC] pb-2 text-xs font-semibold text-zinc-600">
+                  <h3 className="border-b border-[#E2E8F0] pb-2 text-xs font-semibold text-slate-600">
                     Earnings
                   </h3>
                   <dl className="mt-3 space-y-2 text-sm">
                     <div className="flex justify-between">
-                      <dt className="text-zinc-600">Basic Salary</dt>
-                      <dd className="font-mono font-medium text-zinc-950">
+                      <dt className="text-slate-600">Basic Salary</dt>
+                      <dd className="font-mono font-medium text-[#0F172A]">
                         {formatMoney(payslip.basic_salary)}
                       </dd>
                     </div>
                     <div className="flex justify-between">
-                      <dt className="text-zinc-600">Allowances</dt>
-                      <dd className="font-mono font-medium text-zinc-950">
+                      <dt className="text-slate-600">Allowances</dt>
+                      <dd className="font-mono font-medium text-[#0F172A]">
                         {formatMoney(payslip.total_allowances)}
                       </dd>
                     </div>
                     <div className="flex justify-between">
-                      <dt className="text-zinc-600">Overtime Pay</dt>
-                      <dd className="font-mono font-medium text-zinc-950">
+                      <dt className="text-slate-600">Overtime Pay</dt>
+                      <dd className="font-mono font-medium text-[#0F172A]">
                         {formatMoney(payslip.overtime_pay)}
                       </dd>
                     </div>
                     <div className="flex justify-between">
-                      <dt className="text-zinc-600">Bonuses</dt>
-                      <dd className="font-mono font-medium text-zinc-950">
+                      <dt className="text-slate-600">Bonuses</dt>
+                      <dd className="font-mono font-medium text-[#0F172A]">
                         {formatMoney(payslip.total_bonuses)}
                       </dd>
                     </div>
-                    <div className="flex justify-between border-t border-[#E5E2DC] pt-2 font-semibold text-zinc-950">
+                    <div className="flex justify-between border-t border-[#E2E8F0] pt-2 font-semibold text-[#0F172A]">
                       <dt>Gross Salary</dt>
                       <dd className="font-mono">{formatMoney(payslip.gross_salary)}</dd>
                     </div>
@@ -164,31 +167,37 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payslipId, onClose }
                 </div>
 
                 <div>
-                  <h3 className="border-b border-[#E5E2DC] pb-2 text-xs font-semibold text-zinc-600">
+                  <h3 className="border-b border-[#E2E8F0] pb-2 text-xs font-semibold text-slate-600">
                     Deductions
                   </h3>
                   <dl className="mt-3 space-y-2 text-sm">
                     <div className="flex justify-between">
-                      <dt className="text-zinc-600">Income Tax Withholding</dt>
-                      <dd className="font-mono font-medium text-zinc-950">
+                      <dt className="text-slate-600">TDS Income Tax</dt>
+                      <dd className="font-mono font-medium text-[#0F172A]">
                         {formatMoney(payslip.tax_deduction)}
                       </dd>
                     </div>
                     <div className="flex justify-between">
-                      <dt className="text-zinc-600">
+                      <dt className="text-slate-600">
                         Unpaid Leave ({payslip.unpaid_leave_days}d)
                       </dt>
-                      <dd className="font-mono font-medium text-zinc-950">
+                      <dd className="font-mono font-medium text-[#0F172A]">
                         {formatMoney(payslip.unpaid_leave_deduction)}
                       </dd>
                     </div>
                     <div className="flex justify-between">
-                      <dt className="text-zinc-600">PF &amp; Other Deductions</dt>
-                      <dd className="font-mono font-medium text-zinc-950">
-                        {formatMoney(payslip.other_deductions)}
+                      <dt className="text-slate-600">SSF / EPF / CIT / Peski</dt>
+                      <dd className="font-mono font-medium text-[#0F172A]">
+                        {formatMoney(
+                          Number(payslip.ssf_employee || 0) +
+                            Number(payslip.epf_employee || 0) +
+                            Number(payslip.cit_deduction || 0) +
+                            Number(payslip.advance_deduction || 0) ||
+                            payslip.other_deductions
+                        )}
                       </dd>
                     </div>
-                    <div className="flex justify-between border-t border-[#E5E2DC] pt-2 font-semibold text-[#C94518]">
+                    <div className="flex justify-between rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1.5 font-semibold text-[#047857]">
                       <dt>Net Disbursement</dt>
                       <dd className="font-mono text-base">{formatMoney(payslip.net_salary)}</dd>
                     </div>
@@ -197,7 +206,7 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payslipId, onClose }
               </div>
 
               {saveMessage && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs text-emerald-800">
+                <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2 text-xs font-medium text-[#047857]">
                   {saveMessage}
                 </div>
               )}
@@ -205,11 +214,11 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payslipId, onClose }
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-3 border-t border-[#E5E2DC] px-6 py-4">
+        <div className="flex items-center justify-end gap-3 border-t border-[#E2E8F0] px-6 py-4">
           <button
             type="button"
             onClick={onClose}
-            className="whitespace-nowrap rounded-lg border border-[#CDCED1] bg-white px-4 py-2 text-xs font-medium text-zinc-700 hover:bg-[#F1F1F1]"
+            className="whitespace-nowrap rounded-lg border border-[#E2E8F0] bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-[#F8FAFC]"
           >
             Close
           </button>
@@ -217,7 +226,7 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payslipId, onClose }
             type="button"
             disabled={!payslip || downloading}
             onClick={handleDownloadPdf}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#FF6B35] px-4 py-2 text-xs font-semibold text-white hover:bg-[#FE6733] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#10B981] px-4 py-2 text-xs font-semibold text-white hover:bg-[#059669] disabled:opacity-50"
           >
             <Download className="h-3.5 w-3.5" />
             {downloading ? 'Generating PDF...' : 'Download Official PDF'}

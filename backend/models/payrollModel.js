@@ -1,4 +1,5 @@
 import { execute, queryAll, queryOne } from '../config/db.js';
+import { adToBsPeriod } from '../services/nepaliCalendar.js';
 import { computePayrollBreakdown, roundMoney } from '../services/payrollService.js';
 
 export async function listPayrollRuns({ month = null, year = null, employeeId = null } = {}) {
@@ -19,6 +20,9 @@ export async function listPayrollRuns({ month = null, year = null, employeeId = 
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   return queryAll(
     `SELECT p.*, e.employee_code, e.first_name, e.last_name,
+            e.pan_number, e.tax_id_number, e.marital_status,
+            e.ssf_number, e.epf_number, e.cit_number,
+            e.bank_name, e.bank_branch, e.bank_account_number,
             d.name AS department_name, g.title AS designation_title,
             ps.id AS payslip_id, ps.payslip_number
      FROM payroll p
@@ -36,12 +40,23 @@ export async function generateMonthlyPayroll({
   tx,
   month,
   year,
+  bsYear = null,
+  bsMonth = null,
   workingDays,
+  includeDashainBonus = false,
   generatedByUserId,
 }) {
+  const settings = tx.queryOne('SELECT * FROM payroll_settings WHERE id = 1') || {};
   const slabs = tx.queryAll('SELECT * FROM tax_slabs WHERE is_active = 1');
+
+  const resolvedBs =
+    bsYear && bsMonth
+      ? { bsYear: Number(bsYear), bsMonth: Number(bsMonth) }
+      : adToBsPeriod(year, month);
+
   const activeEmployees = tx.queryAll(
-    `SELECT e.id AS employee_id, ss.basic_salary, ss.housing_allowance, ss.transport_allowance,
+    `SELECT e.id AS employee_id, e.marital_status, e.enroll_ssf, e.enroll_epf, e.cit_monthly_amount,
+            ss.basic_salary, ss.housing_allowance, ss.transport_allowance,
             ss.medical_allowance, ss.other_allowances, ss.provident_fund_percent
      FROM employees e
      INNER JOIN salary_structures ss ON ss.employee_id = e.id AND ss.is_current = 1
@@ -93,27 +108,51 @@ export async function generateMonthlyPayroll({
       [emp.employee_id, month, year]
     );
 
+    // Active Salary Advances (Peski / Loans)
+    const activeAdvances = tx.queryAll(
+      `SELECT id, monthly_installment, remaining_balance
+       FROM salary_advances
+       WHERE employee_id = ? AND status = 'active' AND remaining_balance > 0`,
+      [emp.employee_id]
+    );
+    const advanceInstallmentTotal = activeAdvances.reduce(
+      (sum, adv) => sum + Math.min(Number(adv.monthly_installment || 0), Number(adv.remaining_balance || 0)),
+      0
+    );
+
     const calc = computePayrollBreakdown({
       structure: emp,
+      settings,
+      maritalStatus: emp.marital_status || 'single',
+      enrollSsf: emp.enroll_ssf ?? 1,
+      enrollEpf: emp.enroll_epf ?? 0,
+      citMonthlyAmount: emp.cit_monthly_amount ?? 0,
       workingDays,
       unpaidLeaveDays: Number(unpaidRow?.unpaid_days || 0),
       overtimeHours: Number(otRow?.ot_hours || 0),
       bonusesTotal: Number(bonusRow?.total_bonus || 0),
       manualDeductionsTotal: Number(dedRow?.total_ded || 0),
+      advanceInstallmentTotal,
+      includeDashainBonus: Boolean(includeDashainBonus),
       taxSlabs: slabs,
     });
 
     const res = tx.execute(
       `INSERT INTO payroll (
-        employee_id, pay_month, pay_year, working_days, unpaid_leave_days,
+        employee_id, pay_month, pay_year, bs_year, bs_month,
+        working_days, unpaid_leave_days,
         basic_salary, total_allowances, overtime_pay, total_bonuses,
-        gross_salary, tax_deduction, unpaid_leave_deduction, other_deductions,
+        gross_salary, tax_deduction, unpaid_leave_deduction,
+        ssf_employee, ssf_employer, epf_employee, epf_employer,
+        cit_deduction, advance_deduction, other_deductions,
         net_salary, status, generated_by
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)`,
       [
         emp.employee_id,
         month,
         year,
+        resolvedBs.bsYear,
+        resolvedBs.bsMonth,
         calc.workingDays,
         calc.unpaidLeaveDays,
         calc.basicSalary,
@@ -123,6 +162,12 @@ export async function generateMonthlyPayroll({
         calc.grossSalary,
         calc.taxDeduction,
         calc.unpaidLeaveDeduction,
+        calc.ssfEmployee,
+        calc.ssfEmployer,
+        calc.epfEmployee,
+        calc.epfEmployer,
+        calc.citDeduction,
+        calc.advanceDeduction,
         calc.otherDeductions,
         calc.netSalary,
         generatedByUserId,
@@ -201,6 +246,29 @@ export async function finalizePayrollRows({ tx, payrollIds }) {
     const p = tx.queryOne('SELECT * FROM payroll WHERE id = ?', [id]);
     if (!p || p.status !== 'draft') continue;
 
+    // Deduct remaining Peski/loan balances when payroll is finalized
+    if (Number(p.advance_deduction || 0) > 0) {
+      let toRecover = Number(p.advance_deduction);
+      const advances = tx.queryAll(
+        `SELECT id, monthly_installment, remaining_balance
+         FROM salary_advances
+         WHERE employee_id = ? AND status = 'active' AND remaining_balance > 0
+         ORDER BY id ASC`,
+        [p.employee_id]
+      );
+      for (const adv of advances) {
+        if (toRecover <= 0) break;
+        const cap = Math.min(Number(adv.monthly_installment), Number(adv.remaining_balance), toRecover);
+        const nextBalance = roundMoney(Math.max(0, Number(adv.remaining_balance) - cap));
+        const nextStatus = nextBalance <= 0 ? 'settled' : 'active';
+        tx.execute(
+          'UPDATE salary_advances SET remaining_balance = ?, status = ? WHERE id = ?',
+          [nextBalance, nextStatus, adv.id]
+        );
+        toRecover = roundMoney(toRecover - cap);
+      }
+    }
+
     tx.execute("UPDATE payroll SET status = 'finalized', finalized_at = datetime('now') WHERE id = ?", [
       id,
     ]);
@@ -246,7 +314,9 @@ export async function recordPayment({
 export async function getPayslipById(payslipId) {
   return queryOne(
     `SELECT ps.id AS payslip_id, ps.payslip_number, ps.generated_at,
-            p.*, e.employee_code, e.first_name, e.last_name, e.bank_name, e.bank_account_number,
+            p.*, e.employee_code, e.first_name, e.last_name,
+            e.pan_number, e.tax_id_number, e.marital_status, e.ssf_number, e.epf_number,
+            e.bank_name, e.bank_branch, e.bank_account_number,
             d.name AS department_name, g.title AS designation_title
      FROM payslips ps
      INNER JOIN payroll p ON p.id = ps.payroll_id
@@ -259,18 +329,33 @@ export async function getPayslipById(payslipId) {
   );
 }
 
-export async function listPayslips({ employeeId = null } = {}) {
-  const where = employeeId ? 'WHERE p.employee_id = ?' : '';
-  const params = employeeId ? [employeeId] : [];
+export async function listPayslips({ employeeId = null, month = null, year = null } = {}) {
+  const conditions = [];
+  const params = [];
+  if (employeeId) {
+    conditions.push('p.employee_id = ?');
+    params.push(Number(employeeId));
+  }
+  if (month) {
+    conditions.push('p.pay_month = ?');
+    params.push(Number(month));
+  }
+  if (year) {
+    conditions.push('p.pay_year = ?');
+    params.push(Number(year));
+  }
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   return queryAll(
     `SELECT ps.id AS payslip_id, ps.payslip_number, ps.generated_at,
-            p.id AS payroll_id, p.employee_id, p.pay_month, p.pay_year,
-            p.gross_salary, p.tax_deduction, p.unpaid_leave_deduction, p.other_deductions, p.net_salary, p.status,
-            e.employee_code, e.first_name, e.last_name, d.name AS department_name
+            p.*, e.employee_code, e.first_name, e.last_name,
+            e.pan_number, e.tax_id_number, e.marital_status, e.ssf_number, e.epf_number,
+            e.bank_name, e.bank_branch, e.bank_account_number,
+            d.name AS department_name, g.title AS designation_title
      FROM payslips ps
      INNER JOIN payroll p ON p.id = ps.payroll_id
      INNER JOIN employees e ON e.id = p.employee_id
      INNER JOIN departments d ON d.id = e.department_id
+     INNER JOIN designations g ON g.id = e.designation_id
      ${where}
      ORDER BY p.pay_year DESC, p.pay_month DESC, ps.id DESC`,
     params
@@ -297,4 +382,49 @@ export async function listBonusesAndDeductions() {
      FROM deductions d INNER JOIN employees e ON e.id = d.employee_id ORDER BY d.id DESC`
   );
   return { bonuses, deductions };
+}
+
+export async function listSalaryAdvances() {
+  return queryAll(
+    `SELECT sa.*, e.employee_code, e.first_name, e.last_name, d.name AS department_name
+     FROM salary_advances sa
+     INNER JOIN employees e ON e.id = sa.employee_id
+     INNER JOIN departments d ON d.id = e.department_id
+     ORDER BY sa.id DESC`
+  );
+}
+
+export async function createSalaryAdvance({
+  employeeId,
+  title,
+  advanceType,
+  totalAmount,
+  monthlyInstallment,
+  issueDate,
+  remarks,
+}) {
+  const res = execute(
+    `INSERT INTO salary_advances (
+      employee_id, title, advance_type, total_amount, monthly_installment, remaining_balance, issue_date, status, remarks
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+    [
+      employeeId,
+      title,
+      advanceType || 'peski',
+      Number(totalAmount),
+      Number(monthlyInstallment),
+      Number(totalAmount),
+      issueDate,
+      remarks || null,
+    ]
+  );
+  return res.insertId;
+}
+
+export async function updateSalaryAdvanceStatus(id, status) {
+  execute('UPDATE salary_advances SET status = ? WHERE id = ?', [status, id]);
+}
+
+export async function deleteSalaryAdvance(id) {
+  execute('DELETE FROM salary_advances WHERE id = ?', [id]);
 }

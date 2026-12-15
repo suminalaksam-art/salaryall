@@ -70,7 +70,6 @@ export const DashboardCalendarPanel: React.FC<DashboardCalendarPanelProps> = ({
     for (const ev of events) {
       if (!ev.date) continue;
       if (ev.endDate && ev.endDate >= ev.date) {
-        // Expand short leave ranges (cap at 31 days to avoid runaway loops)
         const start = new Date(`${ev.date}T00:00:00`);
         const end = new Date(`${ev.endDate}T00:00:00`);
         let guard = 0;
@@ -115,8 +114,8 @@ export const DashboardCalendarPanel: React.FC<DashboardCalendarPanelProps> = ({
       {/* Header */}
       <div className="flex items-center justify-between gap-2">
         <div>
-          <div className="font-display text-sm font-semibold text-zinc-950">{selectedHeading}</div>
-          <div className="text-xs text-zinc-500">{monthLabel}</div>
+          <div className="font-display text-sm font-semibold text-[#0F172A]">{selectedHeading}</div>
+          <div className="text-xs text-slate-500">{monthLabel}</div>
         </div>
         <div className="flex items-center gap-1">
           <button
@@ -124,7 +123,7 @@ export const DashboardCalendarPanel: React.FC<DashboardCalendarPanelProps> = ({
             onClick={() =>
               setViewMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1))
             }
-            className="rounded-lg p-1.5 text-zinc-600 transition-colors hover:bg-[#FEE8E3] hover:text-[#C94518]"
+            className="rounded-lg p-1.5 text-slate-600 transition-colors hover:bg-[#ECFDF5] hover:text-[#047857]"
             aria-label="Previous month"
           >
             <ChevronLeft className="h-4 w-4" />
@@ -134,7 +133,7 @@ export const DashboardCalendarPanel: React.FC<DashboardCalendarPanelProps> = ({
             onClick={() =>
               setViewMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1))
             }
-            className="rounded-lg p-1.5 text-zinc-600 transition-colors hover:bg-[#FEE8E3] hover:text-[#C94518]"
+            className="rounded-lg p-1.5 text-slate-600 transition-colors hover:bg-[#ECFDF5] hover:text-[#047857]"
             aria-label="Next month"
           >
             <ChevronRight className="h-4 w-4" />
@@ -144,7 +143,7 @@ export const DashboardCalendarPanel: React.FC<DashboardCalendarPanelProps> = ({
 
       {/* Month Grid */}
       <div className="mt-4">
-        <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-zinc-500">
+        <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-slate-500">
           {WEEKDAYS.map((wd, idx) => (
             <div key={idx} className="py-1">
               {wd}
@@ -161,17 +160,17 @@ export const DashboardCalendarPanel: React.FC<DashboardCalendarPanelProps> = ({
             const hasPayroll = dayEvents.some((e) => e.kind === 'payroll');
             const hasAttendance = dayEvents.some((e) => e.kind === 'attendance');
 
-            let btnStyle = 'text-zinc-800 hover:bg-[#FAF8F5]';
+            let btnStyle = 'text-slate-700 hover:bg-[#F8FAFC]';
             if (!cell.inMonth) {
-              btnStyle = 'text-zinc-300 hover:bg-[#FAF8F5]';
+              btnStyle = 'text-slate-300 hover:bg-slate-50';
             } else if (isSelected) {
-              btnStyle = 'bg-[#FF6B35] text-white font-semibold shadow-sm';
+              btnStyle = 'bg-[#10B981] text-white font-semibold shadow-sm';
             } else if (hasPayroll) {
-              btnStyle = 'bg-[#FFB86A] text-zinc-950 font-semibold';
+              btnStyle = 'bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0] font-semibold';
             } else if (hasLeave) {
-              btnStyle = 'bg-[#FEE8E3] text-[#C94518] font-semibold';
+              btnStyle = 'bg-amber-50 text-amber-800 border border-amber-200 font-semibold';
             } else if (isToday) {
-              btnStyle = 'border border-[#FF6B35] text-[#C94518] font-semibold';
+              btnStyle = 'border border-[#10B981] text-[#047857] font-semibold';
             }
 
             return (
@@ -187,10 +186,10 @@ export const DashboardCalendarPanel: React.FC<DashboardCalendarPanelProps> = ({
                     aria-hidden="true"
                     className={`absolute bottom-0.5 h-1 w-1 rounded-full ${
                       hasPayroll
-                        ? 'bg-zinc-900'
+                        ? 'bg-[#047857]'
                         : hasLeave
-                          ? 'bg-[#FF6B35]'
-                          : 'bg-[#FFB86A]'
+                          ? 'bg-amber-600'
+                          : 'bg-[#10B981]'
                     }`}
                   />
                 )}
@@ -199,37 +198,37 @@ export const DashboardCalendarPanel: React.FC<DashboardCalendarPanelProps> = ({
           })}
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-[#ECE8E1] pt-3 text-[11px] text-zinc-500">
+        <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-[#E2E8F0] pt-3 text-[11px] text-slate-500">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[#FFB86A]" aria-hidden="true" />
+            <span className="h-2 w-2 rounded-full bg-[#047857]" aria-hidden="true" />
             Payroll
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[#FF6B35]" aria-hidden="true" />
-            Selected / Leave
+            <span className="h-2 w-2 rounded-full bg-amber-600" aria-hidden="true" />
+            Leave
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-zinc-400" aria-hidden="true" />
+            <span className="h-2 w-2 rounded-full bg-[#10B981]" aria-hidden="true" />
             Attendance
           </span>
         </div>
       </div>
 
       {/* Day Activity Timeline */}
-      <div className="mt-5 flex flex-1 flex-col border-t border-[#ECE8E1] pt-4">
+      <div className="mt-5 flex flex-1 flex-col border-t border-[#E2E8F0] pt-4">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-zinc-900">Day Activity</span>
-          <span className="font-mono text-[11px] text-zinc-500">
+          <span className="text-xs font-semibold text-[#0F172A]">Day Activity</span>
+          <span className="font-mono text-[11px] text-slate-500">
             {selectedDayEvents.length} {selectedDayEvents.length === 1 ? 'item' : 'items'}
           </span>
         </div>
 
         <div className="mt-3 flex-1 space-y-2.5 overflow-y-auto pr-0.5">
           {selectedDayEvents.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-xl bg-[#FAF8F5] px-4 py-7 text-center">
-              <CalendarDays className="h-5 w-5 text-zinc-400" />
-              <p className="mt-2 text-xs font-medium text-zinc-700">No entries on this date</p>
-              <p className="mt-0.5 text-[11px] text-zinc-500">
+            <div className="flex flex-col items-center justify-center rounded-xl bg-[#F8FAFC] px-4 py-7 text-center">
+              <CalendarDays className="h-5 w-5 text-slate-400" />
+              <p className="mt-2 text-xs font-medium text-slate-700">No entries on this date</p>
+              <p className="mt-0.5 text-[11px] text-slate-500">
                 Select a highlighted date or log new activity.
               </p>
             </div>
@@ -237,10 +236,17 @@ export const DashboardCalendarPanel: React.FC<DashboardCalendarPanelProps> = ({
             selectedDayEvents.slice(0, 6).map((ev) => {
               const cardClasses =
                 ev.kind === 'payroll'
-                  ? 'bg-[#FFF3E0] text-zinc-950 border-[#FFB86A]'
+                  ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
                   : ev.kind === 'leave'
-                    ? 'bg-[#FEE8E3] text-[#8E2E0D] border-[#FDBAAD]'
-                    : 'bg-[#FAF8F5] text-zinc-900 border-[#E5E2DC]';
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0]';
+
+              const iconColor =
+                ev.kind === 'payroll'
+                  ? 'text-[#047857]'
+                  : ev.kind === 'leave'
+                    ? 'text-amber-700'
+                    : 'text-[#10B981]';
 
               const Icon =
                 ev.kind === 'payroll'
@@ -254,8 +260,8 @@ export const DashboardCalendarPanel: React.FC<DashboardCalendarPanelProps> = ({
                   key={ev.id}
                   className={`flex items-start gap-2.5 rounded-xl border px-3 py-2.5 ${cardClasses}`}
                 >
-                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-white/80">
-                    <Icon className="h-3.5 w-3.5 text-[#FF6B35]" />
+                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-white/90">
+                    <Icon className={`h-3.5 w-3.5 ${iconColor}`} />
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-xs font-semibold">{ev.title}</div>
@@ -272,7 +278,7 @@ export const DashboardCalendarPanel: React.FC<DashboardCalendarPanelProps> = ({
         <button
           type="button"
           onClick={onActionClick}
-          className="mt-4 w-full whitespace-nowrap rounded-xl border border-[#CDCED1] bg-white px-3 py-2 text-xs font-semibold text-zinc-800 transition-colors hover:border-[#FF6B35] hover:bg-[#FEE8E3]/40 hover:text-[#C94518]"
+          className="mt-4 w-full whitespace-nowrap rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-semibold text-[#0F172A] transition-colors hover:border-[#A7F3D0] hover:bg-[#ECFDF5] hover:text-[#047857]"
         >
           {actionLabel}
         </button>

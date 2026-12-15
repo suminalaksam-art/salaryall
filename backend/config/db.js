@@ -35,6 +35,54 @@ function getDb() {
   return sqliteDb;
 }
 
+function getExistingColumns(db, tableName) {
+  const res = db.exec(`PRAGMA table_info(${tableName});`);
+  const cols = new Set();
+  const rows = res[0]?.values || [];
+  for (const row of rows) {
+    cols.add(String(row[1]));
+  }
+  return cols;
+}
+
+function ensureColumn(db, tableName, colName, alterSql) {
+  const cols = getExistingColumns(db, tableName);
+  if (!cols.has(colName)) {
+    db.run(`ALTER TABLE ${tableName} ADD COLUMN ${alterSql};`);
+  }
+}
+
+function migrateLegacyTables(db) {
+  // Employees Nepal statutory & marital fields
+  ensureColumn(db, 'employees', 'marital_status', "marital_status TEXT NOT NULL DEFAULT 'single'");
+  ensureColumn(db, 'employees', 'pan_number', 'pan_number TEXT NULL');
+  ensureColumn(db, 'employees', 'ssf_number', 'ssf_number TEXT NULL');
+  ensureColumn(db, 'employees', 'epf_number', 'epf_number TEXT NULL');
+  ensureColumn(db, 'employees', 'cit_number', 'cit_number TEXT NULL');
+  ensureColumn(db, 'employees', 'enroll_ssf', 'enroll_ssf INTEGER NOT NULL DEFAULT 1');
+  ensureColumn(db, 'employees', 'enroll_epf', 'enroll_epf INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'employees', 'cit_monthly_amount', 'cit_monthly_amount DECIMAL(12, 2) NOT NULL DEFAULT 0.00');
+  ensureColumn(db, 'employees', 'bank_branch', 'bank_branch TEXT NULL');
+
+  // Tax slabs Single vs Married discriminator
+  ensureColumn(db, 'tax_slabs', 'marital_status', "marital_status TEXT NOT NULL DEFAULT 'single'");
+
+  // Payroll BS period & statutory deduction columns
+  ensureColumn(db, 'payroll', 'bs_year', 'bs_year INTEGER NULL');
+  ensureColumn(db, 'payroll', 'bs_month', 'bs_month INTEGER NULL');
+  ensureColumn(db, 'payroll', 'ssf_employee', 'ssf_employee DECIMAL(12, 2) NOT NULL DEFAULT 0.00');
+  ensureColumn(db, 'payroll', 'ssf_employer', 'ssf_employer DECIMAL(12, 2) NOT NULL DEFAULT 0.00');
+  ensureColumn(db, 'payroll', 'epf_employee', 'epf_employee DECIMAL(12, 2) NOT NULL DEFAULT 0.00');
+  ensureColumn(db, 'payroll', 'epf_employer', 'epf_employer DECIMAL(12, 2) NOT NULL DEFAULT 0.00');
+  ensureColumn(db, 'payroll', 'cit_deduction', 'cit_deduction DECIMAL(12, 2) NOT NULL DEFAULT 0.00');
+  ensureColumn(db, 'payroll', 'advance_deduction', 'advance_deduction DECIMAL(12, 2) NOT NULL DEFAULT 0.00');
+
+  // Remove old legacy USD demo tax slabs if present so NPR IRD slabs are clean
+  db.run(
+    "DELETE FROM tax_slabs WHERE slab_name IN ('Exempt Bracket', 'Standard Bracket', 'Middle Bracket', 'Executive Bracket');"
+  );
+}
+
 export async function initDatabase() {
   if (sqliteDb) return;
 
@@ -63,7 +111,9 @@ export async function initDatabase() {
   const schemaSql = fs.readFileSync(path.join(BACKEND_ROOT, 'database', 'schema.sql'), 'utf8');
   const seedSql = fs.readFileSync(path.join(BACKEND_ROOT, 'database', 'seed.sql'), 'utf8');
 
+  // Run schema first, migrate any existing pre-existing tables BEFORE seed.sql inserts into new columns
   sqliteDb.exec(schemaSql);
+  migrateLegacyTables(sqliteDb);
   sqliteDb.exec(seedSql);
   persistDatabase();
 
