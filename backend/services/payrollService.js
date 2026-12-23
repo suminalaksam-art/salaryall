@@ -7,15 +7,16 @@ export function roundMoney(value) {
 }
 
 /**
- * Calculates monthly TDS using progressive annual IRD tax slabs for the employee's marital status.
+ * Calculates annual and monthly TDS plus per-slab breakdown using progressive IRD tax slabs.
+ * Under Nepal Income Tax Act, the 1% Social Security Tax on the lowest slab is waived for SSF contributors.
  */
-export function calculateProgressiveMonthlyTax({
+export function calculateProgressiveTaxDetails({
   monthlyTaxableIncome,
   taxSlabs = [],
   maritalStatus = 'single',
   isSsfEnrolled = false,
 }) {
-  const annualIncome = Math.max(0, Number(monthlyTaxableIncome) * 12);
+  const annualIncome = roundMoney(Math.max(0, Number(monthlyTaxableIncome || 0) * 12));
   const normalizedStatus = maritalStatus === 'married' ? 'married' : 'single';
 
   const matchingSlabs = [...(taxSlabs || [])]
@@ -26,6 +27,7 @@ export function calculateProgressiveMonthlyTax({
     )
     .sort((a, b) => Number(a.min_annual_income) - Number(b.min_annual_income));
 
+  const breakdown = [];
   let annualTax = 0;
 
   for (const slab of matchingSlabs) {
@@ -34,23 +36,40 @@ export function calculateProgressiveMonthlyTax({
       slab.max_annual_income === null || slab.max_annual_income === undefined
         ? Infinity
         : Number(slab.max_annual_income);
-    let rate = Number(slab.tax_rate_percent) / 100;
-
-    // Under Nepal Income Tax Act, 1% Social Security Tax on the lowest slab is waived for SSF contributors
-    if (isSsfEnrolled && min === 0 && Number(slab.tax_rate_percent) <= 1) {
-      rate = 0;
-    }
-
-    if (annualIncome <= min) break;
+    const rawRatePercent = Number(slab.tax_rate_percent);
+    const ratePercent = isSsfEnrolled && min === 0 && rawRatePercent <= 1 ? 0 : rawRatePercent;
+    const rate = ratePercent / 100;
 
     const lowerBound = min > 0 ? Math.floor(min) : 0;
-    const taxableInBracket = Math.min(annualIncome, max) - lowerBound;
+    const taxableInBracket =
+      annualIncome > lowerBound ? Math.max(0, Math.min(annualIncome, max) - lowerBound) : 0;
+    const taxInBracket = taxableInBracket * rate;
+
     if (taxableInBracket > 0) {
-      annualTax += taxableInBracket * rate;
+      annualTax += taxInBracket;
     }
+
+    breakdown.push({
+      name: slab.slab_name,
+      taxable: roundMoney(taxableInBracket),
+      rate: ratePercent,
+      tax: roundMoney(taxInBracket),
+    });
   }
 
-  return roundMoney(annualTax / 12);
+  return {
+    annualIncome,
+    annualTax: roundMoney(annualTax),
+    monthlyTax: roundMoney(annualTax / 12),
+    breakdown,
+  };
+}
+
+/**
+ * Calculates monthly TDS using progressive annual IRD tax slabs for the employee's marital status.
+ */
+export function calculateProgressiveMonthlyTax(params) {
+  return calculateProgressiveTaxDetails(params).monthlyTax;
 }
 
 /**
@@ -129,12 +148,13 @@ export function computePayrollBreakdown({
   );
   const taxableMonthly = Math.max(0, grossSalary - unpaidLeaveDeduction - retirementTaxShield);
 
-  const taxDeduction = calculateProgressiveMonthlyTax({
+  const taxDetails = calculateProgressiveTaxDetails({
     monthlyTaxableIncome: taxableMonthly,
     taxSlabs,
     maritalStatus,
     isSsfEnrolled: isSsf,
   });
+  const taxDeduction = taxDetails.monthlyTax;
 
   const netSalary = roundMoney(
     Math.max(0, grossSalary - taxDeduction - unpaidLeaveDeduction - otherDeductions)
@@ -149,6 +169,9 @@ export function computePayrollBreakdown({
     totalBonuses,
     dashainBonus,
     grossSalary,
+    retirementTaxShield: roundMoney(retirementTaxShield),
+    taxableMonthly: roundMoney(taxableMonthly),
+    taxDetails,
     taxDeduction,
     unpaidLeaveDeduction,
     ssfEmployee,

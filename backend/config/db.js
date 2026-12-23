@@ -98,24 +98,50 @@ function migrateLegacyTables(db) {
     "DELETE FROM tax_slabs WHERE slab_name IN ('Exempt Bracket', 'Standard Bracket', 'Middle Bracket', 'Executive Bracket');"
   );
 
+  // Replace only the outdated default FY 2083/84 slabs (5L/6L up to 36%) with updated FY 2083/84 slabs (10L/15L/25L/40L up to 29%).
+  // Never touches other fiscal years, custom admin slabs, or finalized payslips.
+  db.run(`
+    DELETE FROM tax_rules
+    WHERE rule_name IN (
+      'Single · Slab 1 (Social Security 1%)',
+      'Single · Slab 2 (10%)',
+      'Single · Slab 3 (20%)',
+      'Single · Slab 4 (30%)',
+      'Single · Slab 5 (36%)',
+      'Married · Slab 1 (Social Security 1%)',
+      'Married · Slab 2 (10%)',
+      'Married · Slab 3 (20%)',
+      'Married · Slab 4 (30%)',
+      'Married · Slab 5 (36%)'
+    );
+  `);
+  db.run(`
+    DELETE FROM tax_slabs
+    WHERE fiscal_year = '2083/84'
+      AND slab_name IN (
+        'Single · Slab 1 (Social Security 1%)',
+        'Single · Slab 2 (10%)',
+        'Single · Slab 3 (20%)',
+        'Single · Slab 4 (30%)',
+        'Single · Slab 5 (36%)',
+        'Married · Slab 1 (Social Security 1%)',
+        'Married · Slab 2 (10%)',
+        'Married · Slab 3 (20%)',
+        'Married · Slab 4 (30%)',
+        'Married · Slab 5 (36%)'
+      );
+  `);
+
+  db.run(
+    'CREATE INDEX IF NOT EXISTS idx_tax_slabs_fy_active ON tax_slabs(fiscal_year, is_active, marital_status, min_annual_income);'
+  );
+
   // Backfill companies row from existing payroll_settings (id=1)
   db.run(`
     INSERT OR IGNORE INTO companies (id, name, pan_number, ssf_code, fiscal_year, language, date_format)
     SELECT 1, company_name, company_pan, company_ssf_code, fiscal_year, language, date_format
     FROM payroll_settings
     WHERE id = 1;
-  `);
-
-  // Sync effective-dated tax_rules from tax_slabs idempotently
-  db.run(`
-    INSERT OR IGNORE INTO tax_rules (
-      rule_code, rule_name, marital_status, fiscal_year, effective_from, effective_to,
-      min_annual_income, max_annual_income, tax_rate_percent, is_active
-    )
-    SELECT
-      'SLAB-' || id, slab_name, marital_status, fiscal_year, effective_from, effective_to,
-      min_annual_income, max_annual_income, tax_rate_percent, is_active
-    FROM tax_slabs;
   `);
 }
 
@@ -151,6 +177,17 @@ export async function initDatabase() {
   sqliteDb.exec(schemaSql);
   migrateLegacyTables(sqliteDb);
   sqliteDb.exec(seedSql);
+  // Sync effective-dated tax_rules from tax_slabs idempotently after seeding new FY slabs
+  sqliteDb.run(`
+    INSERT OR REPLACE INTO tax_rules (
+      rule_code, rule_name, marital_status, fiscal_year, effective_from, effective_to,
+      min_annual_income, max_annual_income, tax_rate_percent, is_active
+    )
+    SELECT
+      'SLAB-' || id, slab_name, marital_status, fiscal_year, effective_from, effective_to,
+      min_annual_income, max_annual_income, tax_rate_percent, is_active
+    FROM tax_slabs;
+  `);
   persistDatabase();
 
   console.log(`[db] SQLite ready at ${resolvedDbPath}`);

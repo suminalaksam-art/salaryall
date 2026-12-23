@@ -23,7 +23,7 @@ export const AdminOrgPage: React.FC = () => {
     maxAnnualIncome: '',
     taxRatePercent: '10',
     fiscalYear: '2083/84',
-    effectiveFrom: '2025-07-16',
+    effectiveFrom: '2026-07-17',
     effectiveTo: '',
   });
 
@@ -147,7 +147,7 @@ export const AdminOrgPage: React.FC = () => {
         maxAnnualIncome: newSlab.maxAnnualIncome ? Number(newSlab.maxAnnualIncome) : null,
         taxRatePercent: Number(newSlab.taxRatePercent),
         fiscalYear: newSlab.fiscalYear || '2083/84',
-        effectiveFrom: newSlab.effectiveFrom || '2025-07-16',
+        effectiveFrom: newSlab.effectiveFrom || '2026-07-17',
         effectiveTo: newSlab.effectiveTo || null,
         isActive: true,
       });
@@ -158,7 +158,7 @@ export const AdminOrgPage: React.FC = () => {
         maxAnnualIncome: '',
         taxRatePercent: '10',
         fiscalYear: settings?.fiscal_year || '2083/84',
-        effectiveFrom: '2025-07-16',
+        effectiveFrom: '2026-07-17',
         effectiveTo: '',
       });
       setNotice('New IRD tax slab added.');
@@ -532,7 +532,7 @@ export const AdminOrgPage: React.FC = () => {
 
         <form
           onSubmit={handleAddTaxSlab}
-          className="grid grid-cols-1 gap-2.5 border-b border-[#E2E8F0] bg-[#F8FAFC] p-4 text-xs sm:grid-cols-6"
+          className="grid grid-cols-1 gap-2.5 border-b border-[#E2E8F0] bg-[#F8FAFC] p-4 text-xs sm:grid-cols-7"
         >
           <input
             required
@@ -540,6 +540,14 @@ export const AdminOrgPage: React.FC = () => {
             onChange={(e) => setNewSlab({ ...newSlab, slabName: e.target.value })}
             placeholder="Slab Name"
             className="input-modern rounded-xl px-3 py-1.5 sm:col-span-2"
+          />
+          <input
+            required
+            value={newSlab.fiscalYear}
+            onChange={(e) => setNewSlab({ ...newSlab, fiscalYear: e.target.value })}
+            placeholder="FY e.g. 2083/84"
+            aria-label="Fiscal Year"
+            className="input-modern font-mono rounded-xl px-3 py-1.5"
           />
           <select
             value={newSlab.maritalStatus}
@@ -612,7 +620,7 @@ export const AdminOrgPage: React.FC = () => {
                         <td className="px-4 py-2">
                           <div className="font-medium text-[#0F172A]">{s.slab_name}</div>
                           <div className="font-mono text-[10px] text-slate-500">
-                            FY {s.fiscal_year || '2083/84'} · From {s.effective_from || '2025-07-16'}
+                            FY {s.fiscal_year || '2083/84'} · From {s.effective_from || '2026-07-17'}
                             {s.effective_to ? ` to ${s.effective_to}` : ''}
                           </div>
                         </td>

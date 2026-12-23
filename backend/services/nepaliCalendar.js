@@ -65,3 +65,17 @@ export function formatBsLabel(bsYear, bsMonth, adYear, adMonth) {
   }
   return adToBsPeriod(adYear, adMonth).label;
 }
+
+/**
+ * Returns Nepal's fiscal year (e.g. '2083/84') for a given BS or AD period.
+ * Nepal's fiscal year begins in Shrawan (BS month 4) and ends in Ashadh (BS month 3).
+ */
+export function getFiscalYearForPeriod(bsYear, bsMonth, adYear, adMonth) {
+  const resolved =
+    bsYear && bsMonth
+      ? { bsYear: Number(bsYear), bsMonth: Number(bsMonth) }
+      : adToBsPeriod(adYear, adMonth);
+  const startYear = resolved.bsMonth >= 4 ? resolved.bsYear : resolved.bsYear - 1;
+  const endShort = String((startYear + 1) % 100).padStart(2, '0');
+  return `${startYear}/${endShort}`;
+}

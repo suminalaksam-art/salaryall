@@ -68,6 +68,8 @@ import {
   postDeduction,
   postGeneratePayroll,
   postPayment,
+  postPreviewPayroll,
+  postSimulateTds,
   putAdjustPayroll,
   removeAdvance,
 } from '../controllers/payrollController.js';
@@ -152,6 +154,8 @@ router.patch('/leaves/:id/cancel', verifyToken, cancelOwnLeave);
 
 // Payroll, Advances (Peski), Bonuses, Deductions, Payments & Payslips
 router.get('/payroll', verifyToken, getPayrolls);
+router.post('/payroll/preview', verifyToken, requireRole('admin'), postPreviewPayroll);
+router.post('/payroll/simulate-tds', verifyToken, requireRole('admin'), postSimulateTds);
 router.get('/payroll/:id/details', verifyToken, getPayrollDetails);
 router.post('/payroll/generate', verifyToken, requireRole('admin'), postGeneratePayroll);
 router.put('/payroll/:id/adjust', verifyToken, requireRole('admin'), putAdjustPayroll);

@@ -168,11 +168,11 @@ export const AdminPayslipsReportsPage: React.FC = () => {
       )}
 
       {/* UNIFIED 3-CARD EXPORT STRIP */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-3">
         {/* Card 1: Bulk PDF Payslips */}
-        <div className="surface-card flex flex-col justify-between rounded-2xl p-4">
+        <div className="surface-card flex h-full min-w-0 flex-col justify-between rounded-2xl p-4">
           <div className="flex items-start justify-between gap-2">
-            <div>
+            <div className="min-w-0">
               <div className="text-xs font-bold text-[#0F172A] uppercase">Bulk PDF Payslips</div>
               <p className="mt-1 text-xs text-slate-500">
                 {finalizedPayslips.length} finalized payslip(s) ready for multi-page PDF export.
@@ -182,11 +182,11 @@ export const AdminPayslipsReportsPage: React.FC = () => {
               <FileDown className="h-4 w-4" />
             </span>
           </div>
-          <div className="mt-3 flex items-center gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <select
               value={selectedPeriod}
               onChange={(e) => setSelectedPeriod(e.target.value)}
-              className="input-modern flex-1 rounded-xl px-2.5 py-2 text-xs font-semibold"
+              className="input-modern min-w-0 max-w-full flex-1 basis-[140px] rounded-xl px-2.5 py-2 text-xs font-semibold"
             >
               <option value="ALL">All Periods</option>
               {periodOptions.map((opt) => (
@@ -199,18 +199,18 @@ export const AdminPayslipsReportsPage: React.FC = () => {
               type="button"
               disabled={downloadingBulk || finalizedPayslips.length === 0}
               onClick={handleBulkPdfDownload}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#10B981] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#059669] disabled:opacity-50"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#10B981] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#059669] disabled:opacity-50"
             >
-              <FileDown className="h-3.5 w-3.5" />
+              <FileDown className="h-3.5 w-3.5 shrink-0" />
               {downloadingBulk ? 'Generating...' : 'Bulk PDF'}
             </button>
           </div>
         </div>
 
         {/* Card 2: Nepal Bank Transfer Sheets */}
-        <div className="surface-card flex flex-col justify-between rounded-2xl p-4">
+        <div className="surface-card flex h-full min-w-0 flex-col justify-between rounded-2xl p-4">
           <div className="flex items-start justify-between gap-2">
-            <div>
+            <div className="min-w-0">
               <div className="text-xs font-bold text-[#0F172A] uppercase">Bank Transfer Sheets</div>
               <p className="mt-1 text-xs text-slate-500">
                 Nepal SBI, Nabil, NIC Asia &amp; Global IME Excel/CSV salary batches.
@@ -220,11 +220,11 @@ export const AdminPayslipsReportsPage: React.FC = () => {
               <FileSpreadsheet className="h-4 w-4" />
             </span>
           </div>
-          <div className="mt-3 flex items-center gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <select
               value={bankFormat}
               onChange={(e) => setBankFormat(e.target.value)}
-              className="input-modern flex-1 rounded-xl px-2.5 py-2 text-xs font-semibold"
+              className="input-modern min-w-0 max-w-full flex-1 basis-[140px] rounded-xl px-2.5 py-2 text-xs font-semibold"
             >
               {NEPAL_BANKS.map((b) => (
                 <option key={b} value={b}>
@@ -236,18 +236,18 @@ export const AdminPayslipsReportsPage: React.FC = () => {
               type="button"
               disabled={displayedRows.length === 0}
               onClick={handleDownloadBankSheet}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0F172A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E293B] disabled:opacity-50"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0F172A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E293B] disabled:opacity-50"
             >
-              <Download className="h-3.5 w-3.5 text-[#34D399]" />
+              <Download className="h-3.5 w-3.5 shrink-0 text-[#34D399]" />
               Bank CSV
             </button>
           </div>
         </div>
 
         {/* Card 3: IRD TDS & SSF E-Return */}
-        <div className="surface-card flex flex-col justify-between rounded-2xl p-4">
+        <div className="surface-card flex h-full min-w-0 flex-col justify-between rounded-2xl p-4">
           <div className="flex items-start justify-between gap-2">
-            <div>
+            <div className="min-w-0">
               <div className="text-xs font-bold text-[#0F172A] uppercase">
                 IRD TDS &amp; SSF E-Returns
               </div>
@@ -259,23 +259,23 @@ export const AdminPayslipsReportsPage: React.FC = () => {
               <Landmark className="h-4 w-4" />
             </span>
           </div>
-          <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={filteredPayrolls.length === 0}
               onClick={handleDownloadIrdTdsCsv}
-              className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-xs font-semibold text-[#047857] hover:bg-[#A7F3D0]/40 disabled:opacity-50"
+              className="inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-xs font-semibold text-[#047857] hover:bg-[#A7F3D0]/40 disabled:opacity-50"
             >
-              <Download className="h-3.5 w-3.5" />
+              <Download className="h-3.5 w-3.5 shrink-0" />
               IRD TDS CSV
             </button>
             <button
               type="button"
               disabled={filteredPayrolls.length === 0}
               onClick={handleDownloadSsfEreturnCsv}
-              className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#0F172A] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1E293B] disabled:opacity-50"
+              className="inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl bg-[#0F172A] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1E293B] disabled:opacity-50"
             >
-              <Landmark className="h-3.5 w-3.5 text-[#34D399]" />
+              <Landmark className="h-3.5 w-3.5 shrink-0 text-[#34D399]" />
               SSF 31% CSV
             </button>
           </div>

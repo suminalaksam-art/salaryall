@@ -17,7 +17,9 @@ import {
   listPayslips,
   listSalaryAdvances,
   listSalaryComponents,
+  previewMonthlyPayroll,
   recordPayment,
+  simulateEmployeeTds,
   updateSalaryAdvanceStatus,
 } from '../models/payrollModel.js';
 import { logAudit } from '../services/auditService.js';
@@ -31,6 +33,20 @@ const generateSchema = z.object({
   bsMonth: z.coerce.number().int().min(1).max(12).optional(),
   workingDays: z.coerce.number().int().min(1).max(31).default(26),
   includeDashainBonus: z.boolean().default(false),
+});
+
+const previewSchema = generateSchema.extend({
+  search: z.string().max(120).optional(),
+});
+
+const simulateTdsSchema = z.object({
+  monthlyBasic: z.coerce.number().nonnegative().default(0),
+  monthlyAllowances: z.coerce.number().nonnegative().default(0),
+  maritalStatus: z.enum(['single', 'married']).default('single'),
+  enrollSsf: z.boolean().default(true),
+  enrollEpf: z.boolean().default(false),
+  citMonthly: z.coerce.number().nonnegative().default(0),
+  fiscalYear: z.string().min(4).max(16).optional(),
 });
 
 const adjustSchema = z.object({
@@ -75,6 +91,32 @@ export async function getPayrolls(req, res, next) {
     const employeeId = req.user.role === 'admin' ? null : req.user.employeeId;
     const payrolls = await listPayrollRuns({ month, year, employeeId });
     res.json({ payrolls });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function postPreviewPayroll(req, res, next) {
+  try {
+    const parsed = previewSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new HttpError(400, parsed.error.issues[0]?.message || 'Invalid payroll period');
+    }
+    const preview = await previewMonthlyPayroll(parsed.data);
+    res.json({ preview });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function postSimulateTds(req, res, next) {
+  try {
+    const parsed = simulateTdsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new HttpError(400, parsed.error.issues[0]?.message || 'Invalid simulation input');
+    }
+    const simulation = await simulateEmployeeTds(parsed.data);
+    res.json({ simulation });
   } catch (err) {
     next(err);
   }

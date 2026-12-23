@@ -117,9 +117,9 @@ export async function postDesignation(req, res, next) {
   }
 }
 
-export async function getTaxSlabs(_req, res, next) {
+export async function getTaxSlabs(req, res, next) {
   try {
-    const taxSlabs = await listTaxSlabs();
+    const taxSlabs = await listTaxSlabs({ fiscalYear: req.query.fiscalYear || null });
     res.json({ taxSlabs });
   } catch (err) {
     next(err);

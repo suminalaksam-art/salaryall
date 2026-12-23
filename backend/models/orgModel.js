@@ -43,12 +43,23 @@ export async function createDesignation({ title, levelOrder }) {
   return { id: res.insertId, title, level_order: levelOrder };
 }
 
-export async function listTaxSlabs() {
+export async function listTaxSlabs({ fiscalYear = null } = {}) {
+  const fy = fiscalYear && String(fiscalYear).trim() ? String(fiscalYear).trim() : null;
+  if (fy) {
+    return queryAll(
+      `SELECT id, slab_name, marital_status, min_annual_income, max_annual_income,
+              tax_rate_percent, fiscal_year, effective_from, effective_to, is_active
+       FROM tax_slabs
+       WHERE fiscal_year = ?
+       ORDER BY fiscal_year DESC, marital_status ASC, min_annual_income ASC`,
+      [fy]
+    );
+  }
   return queryAll(
     `SELECT id, slab_name, marital_status, min_annual_income, max_annual_income,
             tax_rate_percent, fiscal_year, effective_from, effective_to, is_active
      FROM tax_slabs
-     ORDER BY marital_status ASC, min_annual_income ASC`
+     ORDER BY fiscal_year DESC, marital_status ASC, min_annual_income ASC`
   );
 }
 
@@ -59,7 +70,7 @@ export async function createTaxSlab({
   maxAnnualIncome,
   taxRatePercent,
   fiscalYear = '2083/84',
-  effectiveFrom = '2025-07-16',
+  effectiveFrom = '2026-07-17',
   effectiveTo = null,
   isActive = 1,
 }) {
@@ -119,7 +130,7 @@ export async function updateTaxSlab(id, fields) {
       : Number(fields.maxAnnualIncome);
   const toVal = fields.effectiveTo && String(fields.effectiveTo).trim() ? String(fields.effectiveTo).trim() : null;
   const fiscalYear = fields.fiscalYear || '2083/84';
-  const effectiveFrom = fields.effectiveFrom || '2025-07-16';
+  const effectiveFrom = fields.effectiveFrom || '2026-07-17';
   const activeVal = fields.isActive ? 1 : 0;
 
   execute(

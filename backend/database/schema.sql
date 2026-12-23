@@ -140,7 +140,7 @@ CREATE TABLE IF NOT EXISTS tax_slabs (
   max_annual_income DECIMAL(12, 2) NULL,
   tax_rate_percent DECIMAL(5, 2) NOT NULL,
   fiscal_year TEXT NOT NULL DEFAULT '2083/84',
-  effective_from TEXT NOT NULL DEFAULT '2025-07-16',
+  effective_from TEXT NOT NULL DEFAULT '2026-07-17',
   effective_to TEXT NULL,
   is_active INTEGER NOT NULL DEFAULT 1
 );

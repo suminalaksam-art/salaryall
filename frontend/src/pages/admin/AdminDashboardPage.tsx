@@ -134,6 +134,20 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onSelect
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [serverPreview, setServerPreview] = useState<{
+    fiscalYear: string;
+    count: number;
+    totals: {
+      basic: number;
+      allowances: number;
+      overtime: number;
+      gross: number;
+      tax: number;
+      statutory: number;
+      lopAndPeski: number;
+      net: number;
+    };
+  } | null>(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -258,18 +272,42 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onSelect
     });
   }, [payrolls, selYear, selMonth, searchQuery]);
 
-  const activeEmployeesFiltered = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return employees.filter((e) => {
-      if (e.employment_status !== 'active') return false;
-      if (!q) return true;
-      return (
-        `${e.first_name} ${e.last_name}`.toLowerCase().includes(q) ||
-        e.employee_code.toLowerCase().includes(q) ||
-        e.department_name.toLowerCase().includes(q)
-      );
-    });
-  }, [employees, searchQuery]);
+  useEffect(() => {
+    if (loading || periodPayrolls.length > 0) return;
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await api.post<{
+          preview: {
+            fiscalYear: string;
+            count: number;
+            totals: {
+              basic: number;
+              allowances: number;
+              overtime: number;
+              gross: number;
+              tax: number;
+              statutory: number;
+              lopAndPeski: number;
+              net: number;
+            };
+          };
+        }>('/payroll/preview', {
+          month: selMonth,
+          year: selYear,
+          workingDays: data?.settings?.working_days_per_month || 26,
+          search: searchQuery,
+        });
+        if (active) setServerPreview(res.data.preview);
+      } catch {
+        // Keep previous preview visible during transient network hiccups
+      }
+    }, 150);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [loading, periodPayrolls.length, selMonth, selYear, data?.settings?.working_days_per_month, searchQuery]);
 
   const panelSummary = useMemo(() => {
     if (periodPayrolls.length > 0) {
@@ -320,42 +358,21 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onSelect
       };
     }
 
-    const basic = activeEmployeesFiltered.reduce((s, e) => s + Number(e.basic_salary || 0), 0);
-    const allowances = activeEmployeesFiltered.reduce(
-      (s, e) =>
-        s +
-        Number(e.housing_allowance || 0) +
-        Number(e.transport_allowance || 0) +
-        Number(e.medical_allowance || 0) +
-        Number(e.other_allowances || 0),
-      0
-    );
-    const gross = basic + allowances;
-    const ssfPct = Number(data?.settings?.ssf_employee_percent ?? 11);
-    const epfPct = Number(data?.settings?.epf_employee_percent ?? 10);
-    const statutory = activeEmployeesFiltered.reduce((s, e) => {
-      const b = Number(e.basic_salary || 0);
-      const ssf = Number(e.enroll_ssf) === 1 ? (b * ssfPct) / 100 : 0;
-      const epf = Number(e.enroll_epf) === 1 ? (b * epfPct) / 100 : 0;
-      const cit = Number(e.cit_monthly_amount || 0);
-      return s + ssf + epf + cit;
-    }, 0);
-    const net = Math.max(0, gross - statutory);
     return {
       mode: 'generate' as const,
-      count: activeEmployeesFiltered.length,
-      basic,
-      allowances,
-      overtime: 0,
-      gross,
-      tax: 0,
-      statutory,
-      lopAndPeski: 0,
-      net,
+      count: serverPreview?.count ?? 0,
+      basic: serverPreview?.totals.basic ?? 0,
+      allowances: serverPreview?.totals.allowances ?? 0,
+      overtime: serverPreview?.totals.overtime ?? 0,
+      gross: serverPreview?.totals.gross ?? 0,
+      tax: serverPreview?.totals.tax ?? 0,
+      statutory: serverPreview?.totals.statutory ?? 0,
+      lopAndPeski: serverPreview?.totals.lopAndPeski ?? 0,
+      net: serverPreview?.totals.net ?? 0,
       draftIds: [] as number[],
       finalizedRows: [] as PayrollRecord[],
     };
-  }, [periodPayrolls, activeEmployeesFiltered, data?.settings]);
+  }, [periodPayrolls, serverPreview]);
 
   const kpiMetrics = useMemo(() => {
     const activeRoster = employees.filter((e) => e.employment_status === 'active');

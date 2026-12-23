@@ -48,18 +48,23 @@ INSERT OR IGNORE INTO salary_components (code, name, component_type, calculation
   ('ADVANCE', 'Salary Advance (Peski) Recovery', 'deduction', 'fixed', 0.00, 0, 1),
   ('OTHER_DED', 'Other Deductions', 'deduction', 'fixed', 0.00, 0, 1);
 
--- Nepal IRD Progressive Annual TDS Slabs (Effective-Dated: Single & Married)
-INSERT OR IGNORE INTO tax_slabs (slab_name, marital_status, min_annual_income, max_annual_income, tax_rate_percent, fiscal_year, effective_from, is_active) VALUES
-  ('Single · Slab 1 (Social Security 1%)', 'single', 0.00, 500000.00, 1.00, '2083/84', '2025-07-16', 1),
-  ('Single · Slab 2 (10%)', 'single', 500000.01, 700000.00, 10.00, '2083/84', '2025-07-16', 1),
-  ('Single · Slab 3 (20%)', 'single', 700000.01, 1000000.00, 20.00, '2083/84', '2025-07-16', 1),
-  ('Single · Slab 4 (30%)', 'single', 1000000.01, 2000000.00, 30.00, '2083/84', '2025-07-16', 1),
-  ('Single · Slab 5 (36%)', 'single', 2000000.01, NULL, 36.00, '2083/84', '2025-07-16', 1),
-  ('Married · Slab 1 (Social Security 1%)', 'married', 0.00, 600000.00, 1.00, '2083/84', '2025-07-16', 1),
-  ('Married · Slab 2 (10%)', 'married', 600000.01, 800000.00, 10.00, '2083/84', '2025-07-16', 1),
-  ('Married · Slab 3 (20%)', 'married', 800000.01, 1100000.00, 20.00, '2083/84', '2025-07-16', 1),
-  ('Married · Slab 4 (30%)', 'married', 1100000.01, 2000000.00, 30.00, '2083/84', '2025-07-16', 1),
-  ('Married · Slab 5 (36%)', 'married', 2000000.01, NULL, 36.00, '2083/84', '2025-07-16', 1);
+-- Nepal IRD Progressive Annual TDS Slabs — FY 2083/84 (Stored by Fiscal Year)
+-- First NPR 10 lakh: 1% (0% for SSF contributors)
+-- Next NPR 5 lakh (10L–15L): 10%
+-- Next NPR 10 lakh (15L–25L): 20%
+-- Next NPR 15 lakh (25L–40L): 27%
+-- Above NPR 40 lakh: 29%
+INSERT OR IGNORE INTO tax_slabs (slab_name, marital_status, min_annual_income, max_annual_income, tax_rate_percent, fiscal_year, effective_from, effective_to, is_active) VALUES
+  ('FY 2083/84 · Single · First 10 Lakh (1% / 0% SSF)', 'single', 0.00, 1000000.00, 1.00, '2083/84', '2026-07-17', NULL, 1),
+  ('FY 2083/84 · Single · Next 5 Lakh (10%)', 'single', 1000000.01, 1500000.00, 10.00, '2083/84', '2026-07-17', NULL, 1),
+  ('FY 2083/84 · Single · Next 10 Lakh (20%)', 'single', 1500000.01, 2500000.00, 20.00, '2083/84', '2026-07-17', NULL, 1),
+  ('FY 2083/84 · Single · Next 15 Lakh (27%)', 'single', 2500000.01, 4000000.00, 27.00, '2083/84', '2026-07-17', NULL, 1),
+  ('FY 2083/84 · Single · Above 40 Lakh (29%)', 'single', 4000000.01, NULL, 29.00, '2083/84', '2026-07-17', NULL, 1),
+  ('FY 2083/84 · Married · First 10 Lakh (1% / 0% SSF)', 'married', 0.00, 1000000.00, 1.00, '2083/84', '2026-07-17', NULL, 1),
+  ('FY 2083/84 · Married · Next 5 Lakh (10%)', 'married', 1000000.01, 1500000.00, 10.00, '2083/84', '2026-07-17', NULL, 1),
+  ('FY 2083/84 · Married · Next 10 Lakh (20%)', 'married', 1500000.01, 2500000.00, 20.00, '2083/84', '2026-07-17', NULL, 1),
+  ('FY 2083/84 · Married · Next 15 Lakh (27%)', 'married', 2500000.01, 4000000.00, 27.00, '2083/84', '2026-07-17', NULL, 1),
+  ('FY 2083/84 · Married · Above 40 Lakh (29%)', 'married', 4000000.01, NULL, 29.00, '2083/84', '2026-07-17', NULL, 1);
 
 INSERT OR IGNORE INTO tax_rules (
   rule_code, rule_name, marital_status, fiscal_year, effective_from, effective_to,

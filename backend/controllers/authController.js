@@ -142,13 +142,20 @@ export async function login(req, res, next) {
 
     const identifier = String(parsed.data.identifier || parsed.data.email || '').trim();
     const user = await findUserByIdentifier(identifier);
-    if (!user || Number(user.is_active) !== 1 || !user.password_hash) {
+    if (!user || !user.password_hash) {
       throw new HttpError(401, 'Invalid email / Employee ID or password');
     }
 
     const valid = await bcrypt.compare(parsed.data.password, user.password_hash);
     if (!valid) {
       throw new HttpError(401, 'Invalid email / Employee ID or password');
+    }
+
+    if (Number(user.is_active) !== 1) {
+      throw new HttpError(
+        403,
+        'This account is deactivated. Please ask your Admin to reactivate it.'
+      );
     }
 
     // Strict server-side role verification against the database account role

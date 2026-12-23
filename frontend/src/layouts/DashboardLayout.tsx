@@ -165,7 +165,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   const totalNotifications =
     unreadNotifications + (status.state === 'available' ? 1 : 0);
 
-  const activeNavItem = navItems.find((item) => item.id === activeRoute);
   const roleHeading =
     user?.role === 'admin' ? 'ADMIN' : user?.role === 'employee' ? 'EMPLOYEE' : '';
 
@@ -207,17 +206,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               {t('brandName')}
             </span>
           </button>
-
-          {activeNavItem && (
-            <div className="hidden items-center gap-2.5 text-sm sm:flex">
-              <span className="text-slate-300" aria-hidden="true">
-                /
-              </span>
-              <span className="font-medium text-slate-600 whitespace-nowrap">
-                {activeNavItem.label}
-              </span>
-            </div>
-          )}
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">

@@ -20,7 +20,6 @@ import {
   PayrollRecord,
   PayrollSettings,
   SalaryAdvance,
-  TaxSlab,
 } from '../../types/api';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PayslipModal } from '../../components/PayslipModal';
@@ -30,7 +29,6 @@ export const AdminPayrollPage: React.FC = () => {
   const [payrolls, setPayrolls] = useState<PayrollRecord[]>([]);
   const [employees, setEmployees] = useState<EmployeeRecord[]>([]);
   const [advances, setAdvances] = useState<SalaryAdvance[]>([]);
-  const [taxSlabs, setTaxSlabs] = useState<TaxSlab[]>([]);
   const [settings, setSettings] = useState<PayrollSettings | null>(null);
 
   const [bsYear, setBsYear] = useState(2083);
@@ -86,17 +84,15 @@ export const AdminPayrollPage: React.FC = () => {
 
   const loadData = useCallback(async () => {
     try {
-      const [payRes, empRes, advRes, slabRes, setRes] = await Promise.all([
+      const [payRes, empRes, advRes, setRes] = await Promise.all([
         api.get<{ payrolls: PayrollRecord[] }>('/payroll'),
         api.get<{ employees: EmployeeRecord[] }>('/employees'),
         api.get<{ advances: SalaryAdvance[] }>('/advances'),
-        api.get<{ taxSlabs: TaxSlab[] }>('/tax-slabs'),
         api.get<{ settings: PayrollSettings }>('/settings'),
       ]);
       setPayrolls(payRes.data.payrolls);
       setEmployees(empRes.data.employees);
       setAdvances(advRes.data.advances);
-      setTaxSlabs(slabRes.data.taxSlabs);
       if (setRes.data.settings) {
         setSettings(setRes.data.settings);
         setBsYear(setRes.data.settings.current_bs_year || 2083);
@@ -279,45 +275,55 @@ export const AdminPayrollPage: React.FC = () => {
     });
   };
 
-  const tdsSimulation = useMemo(() => {
-    const basic = Number(calcForm.monthlyBasic || 0);
-    const allow = Number(calcForm.monthlyAllowances || 0);
-    const grossMonthly = basic + allow;
-    const ssfEmp = calcForm.enrollSsf ? basic * ((settings?.ssf_employee_percent ?? 11) / 100) : 0;
-    const cit = Number(calcForm.citMonthly || 0);
-    const annualCap = settings?.cit_max_annual_limit ?? 300000;
-    const annualShield = Math.min(annualCap, (ssfEmp + cit) * 12);
-    const annualTaxable = Math.max(0, grossMonthly * 12 - annualShield);
+  const [tdsSimulation, setTdsSimulation] = useState<{
+    fiscalYear: string;
+    grossMonthly: number;
+    ssfEmp: number;
+    annualShield: number;
+    annualTaxable: number;
+    annualTax: number;
+    monthlyTds: number;
+    netMonthly: number;
+    breakdown: Array<{ name: string; taxable: number; rate: number; tax: number }>;
+  }>({
+    fiscalYear: '2083/84',
+    grossMonthly: 0,
+    ssfEmp: 0,
+    annualShield: 0,
+    annualTaxable: 0,
+    annualTax: 0,
+    monthlyTds: 0,
+    netMonthly: 0,
+    breakdown: [],
+  });
 
-    const slabs = taxSlabs
-      .filter((s) => Number(s.is_active) === 1 && s.marital_status === calcForm.maritalStatus)
-      .sort((a, b) => Number(a.min_annual_income) - Number(b.min_annual_income));
-
-    const breakdown: Array<{ name: string; taxable: number; rate: number; tax: number }> = [];
-    let annualTax = 0;
-
-    for (const s of slabs) {
-      const min = Number(s.min_annual_income);
-      const max = s.max_annual_income === null ? Infinity : Number(s.max_annual_income);
-      let rate = Number(s.tax_rate_percent);
-      if (calcForm.enrollSsf && min === 0 && rate <= 1) rate = 0;
-      const lower = min > 0 ? Math.floor(min) : 0;
-      const slice = annualTaxable > lower ? Math.max(0, Math.min(annualTaxable, max) - lower) : 0;
-      const tax = (slice * rate) / 100;
-      annualTax += tax;
-      breakdown.push({ name: s.slab_name, taxable: slice, rate, tax });
-    }
-
-    return {
-      grossMonthly,
-      ssfEmp,
-      annualShield,
-      annualTaxable,
-      annualTax,
-      monthlyTds: annualTax / 12,
-      breakdown,
+  useEffect(() => {
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await api.post<{ simulation: typeof tdsSimulation }>(
+          '/payroll/simulate-tds',
+          {
+            monthlyBasic: Number(calcForm.monthlyBasic || 0),
+            monthlyAllowances: Number(calcForm.monthlyAllowances || 0),
+            maritalStatus: calcForm.maritalStatus,
+            enrollSsf: calcForm.enrollSsf,
+            citMonthly: Number(calcForm.citMonthly || 0),
+            fiscalYear: settings?.fiscal_year || undefined,
+          }
+        );
+        if (active && res.data?.simulation) {
+          setTdsSimulation(res.data.simulation);
+        }
+      } catch {
+        // Keep last valid calculation visible on transient errors
+      }
+    }, 150);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
     };
-  }, [calcForm, taxSlabs, settings]);
+  }, [calcForm, settings?.fiscal_year]);
 
   return (
     <div className="space-y-4">
@@ -728,8 +734,8 @@ export const AdminPayrollPage: React.FC = () => {
                   }
                   className="input-modern w-full rounded-xl px-2.5 py-1.5"
                 >
-                  <option value="single">Single (5L Base)</option>
-                  <option value="married">Married (6L Base)</option>
+                  <option value="single">Single</option>
+                  <option value="married">Married</option>
                 </select>
               </div>
               <div>
@@ -784,8 +790,14 @@ export const AdminPayrollPage: React.FC = () => {
                   -{formatMoney(tdsSimulation.annualShield)}
                 </span>
               </div>
+              <div className="flex justify-between text-slate-600">
+                <span>Monthly SSF / Net Pay</span>
+                <span className="font-mono font-semibold text-[#0F172A]">
+                  {formatMoney(tdsSimulation.ssfEmp)} / {formatMoney(tdsSimulation.netMonthly)}
+                </span>
+              </div>
               <div className="flex justify-between border-t border-[#A7F3D0] pt-1.5 text-sm font-bold text-[#047857]">
-                <span>Monthly TDS Withholding</span>
+                <span>Monthly TDS Withholding (FY {tdsSimulation.fiscalYear})</span>
                 <span className="font-mono">{formatMoney(tdsSimulation.monthlyTds)}</span>
               </div>
             </div>
