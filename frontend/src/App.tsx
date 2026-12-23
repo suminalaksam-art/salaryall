@@ -1,16 +1,19 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  Building2,
   CalendarCheck,
+  CalendarDays,
   Cog,
+  CreditCard,
   FileSpreadsheet,
   LayoutDashboard,
   Settings,
   User,
   Users,
+  Wallet,
   Wrench,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { UpdateProvider } from './context/UpdateContext';
 import { DashboardLayout, NavItem } from './layouts/DashboardLayout';
 import { LoginPage } from './pages/auth/LoginPage';
@@ -22,28 +25,37 @@ import { AdminPayslipsReportsPage } from './pages/admin/AdminPayslipsReportsPage
 import { AdminOrgPage } from './pages/admin/AdminOrgPage';
 import { EmployeePortalPage } from './pages/employee/EmployeePortalPage';
 
-const ADMIN_NAV: NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'employees', label: 'Employees', icon: Users },
-  { id: 'attendance', label: 'Attendance & Leave', icon: CalendarCheck },
-  { id: 'payroll', label: 'Payroll Run', icon: Cog, dividerBefore: true },
-  { id: 'reports', label: 'Payslips & Reports', icon: FileSpreadsheet },
-  { id: 'settings', label: 'Settings', icon: Wrench },
-];
-
-const EMPLOYEE_NAV: NavItem[] = [
-  { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
-  { id: 'profile', label: 'My Profile', icon: User },
-  { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
-  { id: 'leaves', label: 'Leave Requests', icon: Building2 },
-  { id: 'payslips', label: 'My Payslips', icon: FileSpreadsheet },
-  { id: 'settings', label: 'Account', icon: Settings },
-];
-
 const AuthenticatedApp: React.FC = () => {
   const { user } = useAuth();
+  const { t } = useLanguage();
   const [adminRoute, setAdminRoute] = useState('dashboard');
   const [empTab, setEmpTab] = useState('dashboard');
+
+  const adminNav = useMemo<NavItem[]>(
+    () => [
+      { id: 'dashboard', label: t('navDashboard'), icon: LayoutDashboard },
+      { id: 'employees', label: t('navEmployees'), icon: Users },
+      { id: 'attendance', label: t('navAttendanceLeave'), icon: CalendarCheck },
+      { id: 'payroll', label: t('navPayrollRun'), icon: Cog, dividerBefore: true },
+      { id: 'reports', label: t('navPayslipsReports'), icon: FileSpreadsheet },
+      { id: 'settings', label: t('navSettings'), icon: Wrench },
+    ],
+    [t]
+  );
+
+  const employeeNav = useMemo<NavItem[]>(
+    () => [
+      { id: 'dashboard', label: t('navDashboard'), icon: LayoutDashboard },
+      { id: 'profile', label: t('navMyProfile'), icon: User },
+      { id: 'salary', label: t('navMySalary'), icon: Wallet },
+      { id: 'payslips', label: t('navMyPayslips'), icon: FileSpreadsheet },
+      { id: 'attendance', label: t('navMyAttendance'), icon: CalendarCheck, dividerBefore: true },
+      { id: 'leaves', label: t('navMyLeave'), icon: CalendarDays },
+      { id: 'payments', label: t('navPaymentHistory'), icon: CreditCard },
+      { id: 'settings', label: t('navAccount'), icon: Settings },
+    ],
+    [t]
+  );
 
   React.useEffect(() => {
     setAdminRoute('dashboard');
@@ -58,7 +70,7 @@ const AuthenticatedApp: React.FC = () => {
     const section = adminRoute.includes(':') ? adminRoute.split(':')[0] : adminRoute;
     return (
       <DashboardLayout
-        navItems={ADMIN_NAV}
+        navItems={adminNav}
         activeRoute={section}
         onSelectRoute={setAdminRoute}
       >
@@ -72,20 +84,26 @@ const AuthenticatedApp: React.FC = () => {
     );
   }
 
-  return (
-    <DashboardLayout navItems={EMPLOYEE_NAV} activeRoute={empTab} onSelectRoute={setEmpTab}>
-      <EmployeePortalPage activeTab={empTab} onNavigateTab={setEmpTab} />
-    </DashboardLayout>
-  );
+  if (user.role === 'employee') {
+    return (
+      <DashboardLayout navItems={employeeNav} activeRoute={empTab} onSelectRoute={setEmpTab}>
+        <EmployeePortalPage activeTab={empTab} onNavigateTab={setEmpTab} />
+      </DashboardLayout>
+    );
+  }
+
+  return <LoginPage />;
 };
 
 export function App() {
   return (
-    <UpdateProvider>
-      <AuthProvider>
-        <AuthenticatedApp />
-      </AuthProvider>
-    </UpdateProvider>
+    <LanguageProvider>
+      <UpdateProvider>
+        <AuthProvider>
+          <AuthenticatedApp />
+        </AuthProvider>
+      </UpdateProvider>
+    </LanguageProvider>
   );
 }
 

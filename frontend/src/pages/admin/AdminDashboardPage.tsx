@@ -33,8 +33,11 @@ interface DashboardData {
   kpis: {
     totalEmployees: number;
     activeEmployees: number;
+    presentToday?: number;
+    onLeaveToday?: number;
     pendingLeaves: number;
     latestPeriod: string;
+    latestPayrollStatus?: 'none' | 'draft' | 'finalized' | 'paid';
     latestGrossPayroll: number;
     latestNetPayroll: number;
     latestTaxWithheld: number;
@@ -384,6 +387,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onSelect
     return {
       totalEmployees,
       activeEmployees,
+      presentToday: Number(data?.kpis.presentToday ?? 0),
+      onLeaveToday: Number(data?.kpis.onLeaveToday ?? 0),
+      latestPayrollStatus: data?.kpis.latestPayrollStatus ?? 'none',
       pendingLeaves: leaves.filter((l) => l.status === 'pending').length,
       monthlyTotal,
       pendingAmount,
@@ -474,7 +480,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onSelect
             <div key={slot} className="surface-card h-28 animate-pulse rounded-2xl" />
           ))}
         </div>
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px]">
           <div className="space-y-4">
             <div className="surface-card h-56 animate-pulse rounded-2xl" />
             <div className="surface-card h-64 animate-pulse rounded-2xl" />
@@ -548,7 +554,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onSelect
               {kpiMetrics.totalEmployees}
             </div>
             <div className="mt-1 text-xs font-medium text-[#047857]">
-              {kpiMetrics.activeEmployees} active staff
+              {kpiMetrics.activeEmployees} active · {kpiMetrics.presentToday} present ·{' '}
+              {kpiMetrics.onLeaveToday} leave
             </div>
           </div>
         </div>
@@ -617,7 +624,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onSelect
       </div>
 
       {/* Row 2: Payroll Summaries & Recent Activities (Left) + Process Payroll Panel (Right) */}
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-5">
           {/* Section A: Payroll Summaries */}
           <section className="space-y-3" aria-label="Payroll summaries">

@@ -64,8 +64,15 @@ function migrateLegacyTables(db) {
   ensureColumn(db, 'employees', 'cit_monthly_amount', 'cit_monthly_amount DECIMAL(12, 2) NOT NULL DEFAULT 0.00');
   ensureColumn(db, 'employees', 'bank_branch', 'bank_branch TEXT NULL');
 
-  // Tax slabs Single vs Married discriminator
+  // Tax slabs Single vs Married discriminator & effective dating
   ensureColumn(db, 'tax_slabs', 'marital_status', "marital_status TEXT NOT NULL DEFAULT 'single'");
+  ensureColumn(db, 'tax_slabs', 'fiscal_year', "fiscal_year TEXT NOT NULL DEFAULT '2083/84'");
+  ensureColumn(db, 'tax_slabs', 'effective_from', "effective_from TEXT NOT NULL DEFAULT '2025-07-16'");
+  ensureColumn(db, 'tax_slabs', 'effective_to', 'effective_to TEXT NULL');
+
+  // Payroll settings language & date format preferences
+  ensureColumn(db, 'payroll_settings', 'language', "language TEXT NOT NULL DEFAULT 'en'");
+  ensureColumn(db, 'payroll_settings', 'date_format', "date_format TEXT NOT NULL DEFAULT 'BOTH'");
 
   // Payroll BS period & statutory deduction columns
   ensureColumn(db, 'payroll', 'bs_year', 'bs_year INTEGER NULL');
@@ -77,10 +84,39 @@ function migrateLegacyTables(db) {
   ensureColumn(db, 'payroll', 'cit_deduction', 'cit_deduction DECIMAL(12, 2) NOT NULL DEFAULT 0.00');
   ensureColumn(db, 'payroll', 'advance_deduction', 'advance_deduction DECIMAL(12, 2) NOT NULL DEFAULT 0.00');
 
+  // Leave request review remarks for Admin-Employee transparency
+  ensureColumn(db, 'leave_requests', 'review_remarks', 'review_remarks TEXT NULL');
+
+  // Salary revision traceability (previous values + Admin who made the change)
+  ensureColumn(db, 'salary_structures', 'updated_by', 'updated_by INTEGER NULL');
+  ensureColumn(db, 'salary_structures', 'previous_basic_salary', 'previous_basic_salary DECIMAL(12, 2) NULL');
+  ensureColumn(db, 'salary_structures', 'previous_allowances_total', 'previous_allowances_total DECIMAL(12, 2) NULL');
+  ensureColumn(db, 'salary_structures', 'change_remarks', 'change_remarks TEXT NULL');
+
   // Remove old legacy USD demo tax slabs if present so NPR IRD slabs are clean
   db.run(
     "DELETE FROM tax_slabs WHERE slab_name IN ('Exempt Bracket', 'Standard Bracket', 'Middle Bracket', 'Executive Bracket');"
   );
+
+  // Backfill companies row from existing payroll_settings (id=1)
+  db.run(`
+    INSERT OR IGNORE INTO companies (id, name, pan_number, ssf_code, fiscal_year, language, date_format)
+    SELECT 1, company_name, company_pan, company_ssf_code, fiscal_year, language, date_format
+    FROM payroll_settings
+    WHERE id = 1;
+  `);
+
+  // Sync effective-dated tax_rules from tax_slabs idempotently
+  db.run(`
+    INSERT OR IGNORE INTO tax_rules (
+      rule_code, rule_name, marital_status, fiscal_year, effective_from, effective_to,
+      min_annual_income, max_annual_income, tax_rate_percent, is_active
+    )
+    SELECT
+      'SLAB-' || id, slab_name, marital_status, fiscal_year, effective_from, effective_to,
+      min_annual_income, max_annual_income, tax_rate_percent, is_active
+    FROM tax_slabs;
+  `);
 }
 
 export async function initDatabase() {

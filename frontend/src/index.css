@@ -41,10 +41,15 @@
   body {
     background-color: var(--color-canvas);
     color: var(--color-ink);
+    letter-spacing: 0.015em;
+    word-spacing: 0.06em;
+    line-height: 1.6;
   }
 
   h1, h2, h3, h4, .font-display {
     font-family: 'Poppins', system-ui, sans-serif;
+    letter-spacing: 0.01em;
+    word-spacing: 0.04em;
   }
 
   .font-mono {
@@ -53,14 +58,13 @@
   }
 }
 
-/* Deep Navy & Emerald Login Backdrop */
+/* Dark Navy to Deep Teal Login Backdrop */
 .bg-apricot-texture {
-  background-color: #0F172A;
+  background-color: #101D35;
   background-image:
-    radial-gradient(circle at 18% 16%, rgba(52, 211, 153, 0.22) 0%, rgba(52, 211, 153, 0) 48%),
-    radial-gradient(circle at 86% 84%, rgba(16, 185, 129, 0.24) 0%, rgba(16, 185, 129, 0) 50%),
-    radial-gradient(rgba(167, 243, 208, 0.08) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 22px 22px;
+    radial-gradient(circle at 15% 18%, rgba(14, 173, 131, 0.16) 0%, rgba(14, 173, 131, 0) 46%),
+    radial-gradient(circle at 88% 82%, rgba(7, 59, 64, 0.72) 0%, rgba(7, 59, 64, 0) 56%),
+    linear-gradient(135deg, #101D35 0%, #0D293B 50%, #073B40 100%);
 }
 
 /* Crisp Workspace Canvas */
@@ -88,4 +92,32 @@
   background-color: #FFFFFF;
   border-color: #10B981;
   box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+}
+
+.input-login {
+  background-color: #FFFFFF;
+  border: 1px solid #D9E0E5;
+  color: #14243A;
+  transition: border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.input-login::placeholder {
+  color: #94A3B8;
+}
+
+.input-login:focus {
+  outline: none;
+  border-color: #0EAD83;
+  box-shadow: 0 0 0 3px rgba(14, 173, 131, 0.15);
+}
+
+/* Hide scrollbars visually while preserving scroll functionality when needed */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }

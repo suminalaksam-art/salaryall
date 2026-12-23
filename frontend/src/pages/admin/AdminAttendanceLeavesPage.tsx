@@ -10,6 +10,7 @@ export const AdminAttendanceLeavesPage: React.FC = () => {
   const [employees, setEmployees] = useState<EmployeeRecord[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [reviewRemarks, setReviewRemarks] = useState<Record<number, string>>({});
 
   const [attForm, setAttForm] = useState({
     employeeId: '',
@@ -64,8 +65,14 @@ export const AdminAttendanceLeavesPage: React.FC = () => {
   const handleReviewLeave = async (id: number, status: 'approved' | 'rejected') => {
     setError('');
     try {
-      await api.patch(`/leaves/${id}/review`, { status });
-      setNotice(`Leave request #${id} ${status}.`);
+      const remarks = (reviewRemarks[id] || '').trim();
+      await api.patch(`/leaves/${id}/review`, { status, remarks: remarks || undefined });
+      setReviewRemarks((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      setNotice(`Leave request #${id} ${status}. Employee has been notified.`);
       await loadData();
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -218,14 +225,9 @@ export const AdminAttendanceLeavesPage: React.FC = () => {
         <div className="space-y-4 lg:col-span-8">
           <div className="surface-card overflow-hidden rounded-2xl">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] px-5 py-3.5">
-              <div>
-                <h2 className="font-display text-sm font-bold text-[#0F172A]">
-                  Leave Approvals &amp; Unpaid Leave (Loss of Pay / LOP)
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Approved unpaid leaves automatically deduct pro-rata wages during monthly payroll.
-                </p>
-              </div>
+              <h2 className="font-display text-sm font-bold text-[#0F172A]">
+                Leave Requests &amp; Unpaid Leave (LOP)
+              </h2>
               <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#047857]">
                 <CalendarDays className="h-3.5 w-3.5 text-[#10B981]" />
                 {otSummary.totalLopDays}d LOP
@@ -292,26 +294,55 @@ export const AdminAttendanceLeavesPage: React.FC = () => {
                           </td>
                           <td className="px-5 py-2.5 text-right">
                             {lv.status === 'pending' ? (
-                              <div className="inline-flex gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => handleReviewLeave(lv.id, 'approved')}
-                                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-[#10B981] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#059669]"
-                                >
-                                  <Check className="h-3 w-3" />
-                                  Approve
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleReviewLeave(lv.id, 'rejected')}
-                                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-red-300 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
-                                >
-                                  <X className="h-3 w-3" />
-                                  Reject
-                                </button>
+                              <div className="flex flex-col items-end gap-1.5">
+                                <input
+                                  type="text"
+                                  value={reviewRemarks[lv.id] || ''}
+                                  onChange={(e) =>
+                                    setReviewRemarks((prev) => ({
+                                      ...prev,
+                                      [lv.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Optional remarks..."
+                                  aria-label={`Remarks for leave request ${lv.id}`}
+                                  className="input-modern w-44 rounded-lg px-2 py-1 text-[11px]"
+                                />
+                                <div className="inline-flex gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleReviewLeave(lv.id, 'approved')}
+                                    className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-[#10B981] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#059669]"
+                                  >
+                                    <Check className="h-3 w-3" />
+                                    Approve
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleReviewLeave(lv.id, 'rejected')}
+                                    className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-red-300 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+                                  >
+                                    <X className="h-3 w-3" />
+                                    Reject
+                                  </button>
+                                </div>
                               </div>
                             ) : (
-                              <span className="text-slate-400">Reviewed</span>
+                              <div className="text-right text-[11px] text-slate-500">
+                                <div className="font-medium text-slate-700">
+                                  {lv.reviewed_by_name || lv.reviewed_by_email || 'Reviewed'}
+                                </div>
+                                {lv.reviewed_at && (
+                                  <div className="font-mono text-[10px] text-slate-400">
+                                    {lv.reviewed_at.slice(0, 10)}
+                                  </div>
+                                )}
+                                {lv.review_remarks && (
+                                  <div className="mt-0.5 italic text-slate-600">
+                                    &ldquo;{lv.review_remarks}&rdquo;
+                                  </div>
+                                )}
+                              </div>
                             )}
                           </td>
                         </tr>

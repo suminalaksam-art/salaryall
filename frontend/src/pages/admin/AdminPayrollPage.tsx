@@ -435,14 +435,9 @@ export const AdminPayrollPage: React.FC = () => {
       {/* UNIFIED MONTHLY PAYROLL RUN LEDGER */}
       <div className="surface-card overflow-hidden rounded-2xl">
         <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-3.5">
-          <div>
-            <h2 className="font-display text-sm font-bold text-[#0F172A]">
-              Monthly Payroll Run Ledger ({payrolls.length})
-            </h2>
-            <p className="text-xs text-slate-500">
-              Nepali BS cycles with automated IRD TDS, SSF (31%), EPF, CIT, LOP, and Peski deductions.
-            </p>
-          </div>
+          <h2 className="font-display text-sm font-bold text-[#0F172A]">
+            Monthly Payroll Runs ({payrolls.length})
+          </h2>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs">

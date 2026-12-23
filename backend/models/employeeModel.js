@@ -73,7 +73,7 @@ export async function createEmployeeWithStructure({
 
   const userRes = tx.execute(
     'INSERT INTO users (email, password_hash, role, is_active) VALUES (?, ?, ?, 1)',
-    [email.toLowerCase(), passwordHash, role || 'employee']
+    [email.trim().toLowerCase(), passwordHash, role || 'employee']
   );
   const userId = userRes.insertId;
 
@@ -89,9 +89,9 @@ export async function createEmployeeWithStructure({
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       userId,
-      employeeCode,
-      firstName,
-      lastName,
+      employeeCode.trim(),
+      firstName.trim(),
+      lastName.trim(),
       phone || null,
       address || null,
       hireDate,
@@ -190,25 +190,46 @@ export async function setEmployeeActiveStatus({ tx, employeeId, isActive }) {
 }
 
 export async function listSalaryStructures(employeeId = null) {
-  const baseQuery = `SELECT ss.*, e.employee_code, e.first_name, e.last_name
+  const baseQuery = `SELECT ss.*, e.employee_code, e.first_name, e.last_name,
+                            uu.email AS updated_by_email,
+                            TRIM(COALESCE(ue.first_name, '') || ' ' || COALESCE(ue.last_name, '')) AS updated_by_name
      FROM salary_structures ss
-     INNER JOIN employees e ON e.id = ss.employee_id`;
+     INNER JOIN employees e ON e.id = ss.employee_id
+     LEFT JOIN users uu ON uu.id = ss.updated_by
+     LEFT JOIN employees ue ON ue.user_id = ss.updated_by`;
   if (employeeId) {
     return queryAll(
-      `${baseQuery} WHERE ss.employee_id = ? ORDER BY ss.is_current DESC, ss.id DESC`,
+      `${baseQuery} WHERE ss.employee_id = ? ORDER BY ss.is_current DESC, ss.effective_from DESC, ss.id DESC`,
       [employeeId]
     );
   }
-  return queryAll(`${baseQuery} ORDER BY ss.is_current DESC, ss.id DESC`);
+  return queryAll(`${baseQuery} ORDER BY ss.is_current DESC, ss.effective_from DESC, ss.id DESC`);
 }
 
-export async function updateSalaryStructure({ tx, employeeId, salary }) {
+export async function updateSalaryStructure({ tx, employeeId, salary, updatedByUserId = null, changeRemarks = null }) {
+  const prev = tx.queryOne(
+    `SELECT basic_salary, housing_allowance, transport_allowance, medical_allowance, other_allowances
+     FROM salary_structures
+     WHERE employee_id = ? AND is_current = 1
+     ORDER BY id DESC
+     LIMIT 1`,
+    [employeeId]
+  );
+  const prevBasic = prev ? Number(prev.basic_salary || 0) : null;
+  const prevAllowances = prev
+    ? Number(prev.housing_allowance || 0) +
+      Number(prev.transport_allowance || 0) +
+      Number(prev.medical_allowance || 0) +
+      Number(prev.other_allowances || 0)
+    : null;
+
   tx.execute('UPDATE salary_structures SET is_current = 0 WHERE employee_id = ?', [employeeId]);
   const res = tx.execute(
     `INSERT INTO salary_structures (
       employee_id, basic_salary, housing_allowance, transport_allowance,
-      medical_allowance, other_allowances, provident_fund_percent, effective_from, is_current
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+      medical_allowance, other_allowances, provident_fund_percent, effective_from, is_current,
+      updated_by, previous_basic_salary, previous_allowances_total, change_remarks
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
     [
       employeeId,
       salary.basicSalary,
@@ -218,7 +239,15 @@ export async function updateSalaryStructure({ tx, employeeId, salary }) {
       salary.otherAllowances,
       salary.providentFundPercent,
       salary.effectiveFrom,
+      updatedByUserId,
+      prevBasic,
+      prevAllowances,
+      changeRemarks || null,
     ]
   );
-  return res.insertId;
+  return {
+    id: res.insertId,
+    previousBasic: prevBasic,
+    previousAllowances: prevAllowances,
+  };
 }

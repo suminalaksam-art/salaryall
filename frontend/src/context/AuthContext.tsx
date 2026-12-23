@@ -17,7 +17,7 @@ interface AuthContextValue {
   sessionNotice: string | null;
   clearSessionNotice: () => void;
   refreshSetupStatus: () => Promise<void>;
-  login: (email: string, password: string) => Promise<void>;
+  login: (identifier: string, password: string, selectedRole: 'admin' | 'employee') => Promise<void>;
   bootstrapAdmin: (payload: {
     email: string;
     password: string;
@@ -74,11 +74,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     refreshSetupStatus();
   }, [refreshSetupStatus]);
 
-  const login = async (email: string, password: string) => {
+  const login = async (
+    identifier: string,
+    password: string,
+    selectedRole: 'admin' | 'employee'
+  ) => {
     try {
       const res = await api.post<{ token: string; user: AuthUser }>('/auth/login', {
-        email,
+        identifier: identifier.trim(),
         password,
+        selectedRole,
       });
       setAuthToken(res.data.token);
       setUser(res.data.user);

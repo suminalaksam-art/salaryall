@@ -1,4 +1,4 @@
--- SalaryPayroll: Complete SQLite 3 Database Schema (18 Tables)
+-- SalaryAll: Complete SQLite 3 Database Schema (23 Tables)
 -- Monetary precision: DECIMAL(12, 2) | Foreign keys enforced via PRAGMA foreign_keys = ON
 
 -- 1. departments
@@ -139,6 +139,9 @@ CREATE TABLE IF NOT EXISTS tax_slabs (
   min_annual_income DECIMAL(12, 2) NOT NULL,
   max_annual_income DECIMAL(12, 2) NULL,
   tax_rate_percent DECIMAL(5, 2) NOT NULL,
+  fiscal_year TEXT NOT NULL DEFAULT '2083/84',
+  effective_from TEXT NOT NULL DEFAULT '2025-07-16',
+  effective_to TEXT NULL,
   is_active INTEGER NOT NULL DEFAULT 1
 );
 
@@ -262,6 +265,8 @@ CREATE TABLE IF NOT EXISTS payroll_settings (
   default_allowance_transport DECIMAL(12, 2) NOT NULL DEFAULT 2500.00,
   default_allowance_medical DECIMAL(12, 2) NOT NULL DEFAULT 1500.00,
   default_bank_format TEXT NOT NULL DEFAULT 'Nepal SBI',
+  language TEXT NOT NULL DEFAULT 'en' CHECK (language IN ('en', 'ne')),
+  date_format TEXT NOT NULL DEFAULT 'BOTH' CHECK (date_format IN ('BS', 'AD', 'BOTH')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -280,3 +285,98 @@ CREATE TABLE IF NOT EXISTS salary_advances (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
 );
+
+-- 19. companies (Company Profile & Regional Settings)
+CREATE TABLE IF NOT EXISTS companies (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  name TEXT NOT NULL DEFAULT 'SalaryAll Nepal Pvt. Ltd.',
+  pan_number TEXT NOT NULL DEFAULT '601234567',
+  ssf_code TEXT NOT NULL DEFAULT 'SSF-NP-00142',
+  address TEXT NULL DEFAULT 'Kathmandu, Nepal',
+  phone TEXT NULL,
+  email TEXT NULL,
+  fiscal_year TEXT NOT NULL DEFAULT '2083/84',
+  currency_code TEXT NOT NULL DEFAULT 'NPR',
+  language TEXT NOT NULL DEFAULT 'en' CHECK (language IN ('en', 'ne')),
+  date_format TEXT NOT NULL DEFAULT 'BOTH' CHECK (date_format IN ('BS', 'AD', 'BOTH')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 20. salary_components (Configurable Earnings & Deductions Catalog)
+CREATE TABLE IF NOT EXISTS salary_components (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  component_type TEXT NOT NULL CHECK (component_type IN ('earning', 'deduction', 'employer_contribution')),
+  calculation_mode TEXT NOT NULL DEFAULT 'fixed' CHECK (calculation_mode IN ('fixed', 'percentage_basic', 'formula')),
+  default_value DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+  is_statutory INTEGER NOT NULL DEFAULT 0,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 21. payroll_details (Itemized Earnings, Deductions & Employer Contribution Lines)
+CREATE TABLE IF NOT EXISTS payroll_details (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  payroll_id INTEGER NOT NULL,
+  component_code TEXT NOT NULL,
+  component_name TEXT NOT NULL,
+  component_type TEXT NOT NULL CHECK (component_type IN ('earning', 'deduction', 'employer_contribution')),
+  amount DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+  remarks TEXT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (payroll_id) REFERENCES payroll(id) ON DELETE CASCADE
+);
+
+-- 22. tax_rules (Effective-Dated Nepal Income Tax & Statutory Rules)
+CREATE TABLE IF NOT EXISTS tax_rules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  rule_code TEXT NOT NULL UNIQUE,
+  rule_name TEXT NOT NULL,
+  marital_status TEXT NOT NULL DEFAULT 'single' CHECK (marital_status IN ('single', 'married')),
+  fiscal_year TEXT NOT NULL DEFAULT '2083/84',
+  effective_from TEXT NOT NULL DEFAULT '2025-07-16',
+  effective_to TEXT NULL,
+  min_annual_income DECIMAL(12, 2) NOT NULL,
+  max_annual_income DECIMAL(12, 2) NULL,
+  tax_rate_percent DECIMAL(5, 2) NOT NULL,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 23. password_reset_requests (Institutional Password Reset Workflow without SMTP)
+CREATE TABLE IF NOT EXISTS password_reset_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  identifier TEXT NOT NULL,
+  user_id INTEGER NULL,
+  selected_role TEXT NULL CHECK (selected_role IN ('admin', 'employee')),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'resolved', 'dismissed')),
+  requested_at TEXT NOT NULL DEFAULT (datetime('now')),
+  resolved_by INTEGER NULL,
+  resolved_at TEXT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+  FOREIGN KEY (resolved_by) REFERENCES users(id) ON DELETE SET NULL
+);
+
+-- 24. notifications (Real Admin-Employee Sync Alerts & Announcements)
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NULL,
+  target_role TEXT NULL CHECK (target_role IN ('admin', 'employee', 'all')),
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'general' CHECK (category IN ('leave', 'salary', 'payslip', 'payment', 'profile', 'attendance', 'general')),
+  entity_type TEXT NULL,
+  entity_id INTEGER NULL,
+  is_read INTEGER NOT NULL DEFAULT 0,
+  created_by INTEGER NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_notifications_user_read ON notifications (user_id, is_read);
+CREATE INDEX IF NOT EXISTS idx_notifications_target_role ON notifications (target_role, is_read);
+CREATE INDEX IF NOT EXISTS idx_leave_requests_emp_status ON leave_requests (employee_id, status);
+CREATE INDEX IF NOT EXISTS idx_attendance_emp_date ON attendance (employee_id, attendance_date);
+CREATE INDEX IF NOT EXISTS idx_payroll_emp_period ON payroll (employee_id, pay_year, pay_month);

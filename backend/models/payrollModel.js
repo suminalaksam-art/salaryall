@@ -47,21 +47,58 @@ export async function generateMonthlyPayroll({
   generatedByUserId,
 }) {
   const settings = tx.queryOne('SELECT * FROM payroll_settings WHERE id = 1') || {};
-  const slabs = tx.queryAll('SELECT * FROM tax_slabs WHERE is_active = 1');
+  const periodDate = `${year}-${String(month).padStart(2, '0')}-01`;
+  let slabs = tx.queryAll(
+    `SELECT * FROM tax_slabs
+     WHERE is_active = 1
+       AND (effective_from IS NULL OR effective_from <= ?)
+       AND (effective_to IS NULL OR effective_to >= ?)
+     ORDER BY marital_status ASC, min_annual_income ASC`,
+    [periodDate, periodDate]
+  );
+  // Fallback to all active slabs if no effective-dated slab explicitly covers a historical/future custom date
+  if (!slabs.length) {
+    slabs = tx.queryAll('SELECT * FROM tax_slabs WHERE is_active = 1 ORDER BY marital_status ASC, min_annual_income ASC');
+  }
 
   const resolvedBs =
     bsYear && bsMonth
       ? { bsYear: Number(bsYear), bsMonth: Number(bsMonth) }
       : adToBsPeriod(year, month);
 
-  const activeEmployees = tx.queryAll(
-    `SELECT e.id AS employee_id, e.marital_status, e.enroll_ssf, e.enroll_epf, e.cit_monthly_amount,
-            ss.basic_salary, ss.housing_allowance, ss.transport_allowance,
-            ss.medical_allowance, ss.other_allowances, ss.provident_fund_percent
-     FROM employees e
-     INNER JOIN salary_structures ss ON ss.employee_id = e.id AND ss.is_current = 1
-     WHERE e.employment_status = 'active'`
-  );
+  const lastDayOfMonth = new Date(year, month, 0).getDate();
+  const periodEndDate = `${year}-${String(month).padStart(2, '0')}-${String(lastDayOfMonth).padStart(2, '0')}`;
+
+  const activeEmployees = tx
+    .queryAll(
+      `SELECT e.id AS employee_id, e.marital_status, e.enroll_ssf, e.enroll_epf, e.cit_monthly_amount
+       FROM employees e
+       WHERE e.employment_status = 'active'`
+    )
+    .map((emp) => {
+      let struct = tx.queryOne(
+        `SELECT basic_salary, housing_allowance, transport_allowance,
+                medical_allowance, other_allowances, provident_fund_percent
+         FROM salary_structures
+         WHERE employee_id = ? AND effective_from <= ?
+         ORDER BY effective_from DESC, id DESC
+         LIMIT 1`,
+        [emp.employee_id, periodEndDate]
+      );
+      if (!struct) {
+        struct = tx.queryOne(
+          `SELECT basic_salary, housing_allowance, transport_allowance,
+                  medical_allowance, other_allowances, provident_fund_percent
+           FROM salary_structures
+           WHERE employee_id = ? AND is_current = 1
+           ORDER BY id DESC
+           LIMIT 1`,
+          [emp.employee_id]
+        );
+      }
+      return struct ? { ...emp, ...struct } : null;
+    })
+    .filter(Boolean);
 
   const createdIds = [];
   for (const emp of activeEmployees) {
@@ -176,6 +213,9 @@ export async function generateMonthlyPayroll({
     const payrollId = res.insertId;
     createdIds.push(payrollId);
 
+    // Record itemized payroll_details rows for full auditability
+    writePayrollDetailLines(tx, payrollId, calc, emp);
+
     tx.execute(
       `UPDATE bonuses SET payroll_id = ?
        WHERE employee_id = ? AND payroll_id IS NULL
@@ -192,6 +232,39 @@ export async function generateMonthlyPayroll({
     );
   }
   return createdIds;
+}
+
+function writePayrollDetailLines(tx, payrollId, calc, emp = {}) {
+  tx.execute('DELETE FROM payroll_details WHERE payroll_id = ?', [payrollId]);
+  const lines = [
+    ['BASIC', 'Basic Salary', 'earning', calc.basicSalary],
+    ['HOUSING', 'Housing Allowance', 'earning', Number(emp.housing_allowance || 0)],
+    ['TRANSPORT', 'Transport Allowance', 'earning', Number(emp.transport_allowance || 0)],
+    ['MEDICAL', 'Medical Allowance', 'earning', Number(emp.medical_allowance || 0)],
+    ['OTHER_ALLOW', 'Other Allowances', 'earning', Number(emp.other_allowances || 0)],
+    ['OVERTIME', 'Overtime Pay', 'earning', calc.overtimePay],
+    ['BONUSES', 'Bonuses & Festival Allowance', 'earning', calc.totalBonuses],
+    ['TDS', 'Income Tax (TDS)', 'deduction', calc.taxDeduction],
+    ['SSF_EMP', 'SSF Employee Contribution', 'deduction', calc.ssfEmployee],
+    ['EPF_EMP', 'EPF Employee Contribution', 'deduction', calc.epfEmployee],
+    ['CIT', 'Citizen Investment Trust (CIT)', 'deduction', calc.citDeduction],
+    ['LOP', 'Unpaid Leave Deduction (LOP)', 'deduction', calc.unpaidLeaveDeduction],
+    ['ADVANCE', 'Salary Advance (Peski) Recovery', 'deduction', calc.advanceDeduction],
+    ['OTHER_DED', 'Other Deductions', 'deduction', calc.otherDeductions],
+    ['SSF_ER', 'SSF Employer Contribution', 'employer_contribution', calc.ssfEmployer],
+    ['EPF_ER', 'EPF Employer Contribution', 'employer_contribution', calc.epfEmployer],
+  ];
+
+  for (const [code, name, type, amount] of lines) {
+    const rounded = roundMoney(amount || 0);
+    if (rounded > 0 || code === 'BASIC') {
+      tx.execute(
+        `INSERT INTO payroll_details (payroll_id, component_code, component_name, component_type, amount)
+         VALUES (?, ?, ?, ?, ?)`,
+        [payrollId, code, name, type, rounded]
+      );
+    }
+  }
 }
 
 export async function adjustDraftPayroll({
@@ -218,9 +291,13 @@ export async function adjustDraftPayroll({
     Math.max(
       0,
       grossSalary -
-        Number(row.tax_deduction) -
-        Number(row.unpaid_leave_deduction) -
-        Number(otherDeductions)
+        Number(row.tax_deduction || 0) -
+        Number(row.ssf_employee || 0) -
+        Number(row.epf_employee || 0) -
+        Number(row.cit_deduction || 0) -
+        Number(row.advance_deduction || 0) -
+        Number(row.unpaid_leave_deduction || 0) -
+        Number(otherDeductions || 0)
     )
   );
 
@@ -237,6 +314,33 @@ export async function adjustDraftPayroll({
       payrollId,
     ]
   );
+
+  // Sync adjusted itemized earning/deduction lines in payroll_details
+  execute(
+    "DELETE FROM payroll_details WHERE payroll_id = ? AND component_code IN ('OVERTIME', 'BONUSES', 'OTHER_DED')",
+    [payrollId]
+  );
+  if (roundMoney(overtimePay) > 0) {
+    execute(
+      `INSERT INTO payroll_details (payroll_id, component_code, component_name, component_type, amount)
+       VALUES (?, 'OVERTIME', 'Overtime Pay', 'earning', ?)`,
+      [payrollId, roundMoney(overtimePay)]
+    );
+  }
+  if (roundMoney(totalBonuses) > 0) {
+    execute(
+      `INSERT INTO payroll_details (payroll_id, component_code, component_name, component_type, amount)
+       VALUES (?, 'BONUSES', 'Bonuses & Festival Allowance', 'earning', ?)`,
+      [payrollId, roundMoney(totalBonuses)]
+    );
+  }
+  if (roundMoney(otherDeductions) > 0) {
+    execute(
+      `INSERT INTO payroll_details (payroll_id, component_code, component_name, component_type, amount)
+       VALUES (?, 'OTHER_DED', 'Other Deductions', 'deduction', ?)`,
+      [payrollId, roundMoney(otherDeductions)]
+    );
+  }
   return true;
 }
 
@@ -277,7 +381,16 @@ export async function finalizePayrollRows({ tx, payrollIds }) {
       id,
       payslipNumber,
     ]);
-    finalized.push(id);
+    const empUser = tx.queryOne('SELECT user_id FROM employees WHERE id = ? LIMIT 1', [p.employee_id]);
+    finalized.push({
+      id,
+      employeeId: p.employee_id,
+      userId: empUser?.user_id ?? null,
+      payMonth: p.pay_month,
+      payYear: p.pay_year,
+      netSalary: p.net_salary,
+      payslipNumber,
+    });
   }
   return finalized;
 }
@@ -308,7 +421,15 @@ export async function recordPayment({
     [payrollId, p.net_salary, paymentMethod, transactionReference, paymentDate, paidByUserId]
   );
   tx.execute("UPDATE payroll SET status = 'paid' WHERE id = ?", [payrollId]);
-  return res.insertId;
+  const empUser = tx.queryOne('SELECT user_id FROM employees WHERE id = ? LIMIT 1', [p.employee_id]);
+  return {
+    paymentId: res.insertId,
+    employeeId: p.employee_id,
+    userId: empUser?.user_id ?? null,
+    payMonth: p.pay_month,
+    payYear: p.pay_year,
+    amountPaid: p.net_salary,
+  };
 }
 
 export async function getPayslipById(payslipId) {
@@ -427,4 +548,63 @@ export async function updateSalaryAdvanceStatus(id, status) {
 
 export async function deleteSalaryAdvance(id) {
   execute('DELETE FROM salary_advances WHERE id = ?', [id]);
+}
+
+export async function getPayrollOwnerById(payrollId) {
+  return queryOne('SELECT id, employee_id FROM payroll WHERE id = ? LIMIT 1', [payrollId]);
+}
+
+export async function listPayrollDetails(payrollId) {
+  return queryAll(
+    `SELECT id, payroll_id, component_code, component_name, component_type, amount, remarks, created_at
+     FROM payroll_details
+     WHERE payroll_id = ?
+     ORDER BY
+       CASE component_type
+         WHEN 'earning' THEN 1
+         WHEN 'deduction' THEN 2
+         ELSE 3
+       END,
+       id ASC`,
+    [payrollId]
+  );
+}
+
+export async function listPayments({ employeeId = null } = {}) {
+  const where = employeeId ? 'WHERE p.employee_id = ?' : '';
+  const params = employeeId ? [Number(employeeId)] : [];
+  return queryAll(
+    `SELECT pay.id, pay.payroll_id, pay.amount_paid, pay.payment_method,
+            pay.transaction_reference, pay.payment_date, pay.created_at,
+            p.pay_month, p.pay_year, p.bs_month, p.bs_year, p.status AS payroll_status,
+            p.employee_id, e.employee_code, e.first_name, e.last_name,
+            e.bank_name, e.bank_account_number,
+            d.name AS department_name,
+            ps.id AS payslip_id, ps.payslip_number,
+            u.email AS paid_by_email
+     FROM payments pay
+     INNER JOIN payroll p ON p.id = pay.payroll_id
+     INNER JOIN employees e ON e.id = p.employee_id
+     INNER JOIN departments d ON d.id = e.department_id
+     LEFT JOIN payslips ps ON ps.payroll_id = p.id
+     LEFT JOIN users u ON u.id = pay.paid_by
+     ${where}
+     ORDER BY pay.payment_date DESC, pay.id DESC`,
+    params
+  );
+}
+
+export async function listSalaryComponents() {
+  return queryAll(
+    `SELECT id, code, name, component_type, calculation_mode, default_value, is_statutory, is_active
+     FROM salary_components
+     WHERE is_active = 1
+     ORDER BY
+       CASE component_type
+         WHEN 'earning' THEN 1
+         WHEN 'deduction' THEN 2
+         ELSE 3
+       END,
+       id ASC`
+  );
 }

@@ -285,15 +285,9 @@ export const AdminPayslipsReportsPage: React.FC = () => {
       {/* UNIFIED PAYSLIPS, BANK & STATUTORY REPORT TABLE */}
       <div className="surface-card overflow-hidden rounded-2xl">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] px-5 py-3.5">
-          <div>
-            <h2 className="font-display text-sm font-bold text-[#0F172A]">
-              Unified Payslips, Bank Transfer &amp; Statutory Breakdown ({displayedRows.length})
-            </h2>
-            <p className="text-xs text-slate-500">
-              Combined view of individual PDF payslips, beneficiary bank accounts, IRD TDS withheld,
-              and 31% SSF liabilities.
-            </p>
-          </div>
+          <h2 className="font-display text-sm font-bold text-[#0F172A]">
+            Payslips &amp; Statutory Summary ({displayedRows.length})
+          </h2>
         </div>
 
         <div className="overflow-x-auto">

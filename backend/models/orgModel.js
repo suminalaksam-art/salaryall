@@ -45,7 +45,8 @@ export async function createDesignation({ title, levelOrder }) {
 
 export async function listTaxSlabs() {
   return queryAll(
-    `SELECT id, slab_name, marital_status, min_annual_income, max_annual_income, tax_rate_percent, is_active
+    `SELECT id, slab_name, marital_status, min_annual_income, max_annual_income,
+            tax_rate_percent, fiscal_year, effective_from, effective_to, is_active
      FROM tax_slabs
      ORDER BY marital_status ASC, min_annual_income ASC`
   );
@@ -57,48 +58,112 @@ export async function createTaxSlab({
   minAnnualIncome,
   maxAnnualIncome,
   taxRatePercent,
+  fiscalYear = '2083/84',
+  effectiveFrom = '2025-07-16',
+  effectiveTo = null,
   isActive = 1,
 }) {
+  const maxVal =
+    maxAnnualIncome === null || maxAnnualIncome === '' || maxAnnualIncome === undefined
+      ? null
+      : Number(maxAnnualIncome);
+  const toVal = effectiveTo && String(effectiveTo).trim() ? String(effectiveTo).trim() : null;
+  const activeVal = isActive ? 1 : 0;
+
   const res = execute(
-    `INSERT INTO tax_slabs (slab_name, marital_status, min_annual_income, max_annual_income, tax_rate_percent, is_active)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO tax_slabs (
+      slab_name, marital_status, min_annual_income, max_annual_income,
+      tax_rate_percent, fiscal_year, effective_from, effective_to, is_active
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       slabName,
       maritalStatus || 'single',
       Number(minAnnualIncome),
-      maxAnnualIncome === null || maxAnnualIncome === '' || maxAnnualIncome === undefined
-        ? null
-        : Number(maxAnnualIncome),
+      maxVal,
       Number(taxRatePercent),
-      isActive ? 1 : 0,
+      fiscalYear || '2083/84',
+      effectiveFrom || '2025-07-16',
+      toVal,
+      activeVal,
     ]
   );
+
+  execute(
+    `INSERT OR REPLACE INTO tax_rules (
+      rule_code, rule_name, marital_status, fiscal_year, effective_from, effective_to,
+      min_annual_income, max_annual_income, tax_rate_percent, is_active
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      `SLAB-${res.insertId}`,
+      slabName,
+      maritalStatus || 'single',
+      fiscalYear || '2083/84',
+      effectiveFrom || '2025-07-16',
+      toVal,
+      Number(minAnnualIncome),
+      maxVal,
+      Number(taxRatePercent),
+      activeVal,
+    ]
+  );
+
   return res.insertId;
 }
 
 export async function updateTaxSlab(id, fields) {
+  const maxVal =
+    fields.maxAnnualIncome === null ||
+    fields.maxAnnualIncome === '' ||
+    fields.maxAnnualIncome === undefined
+      ? null
+      : Number(fields.maxAnnualIncome);
+  const toVal = fields.effectiveTo && String(fields.effectiveTo).trim() ? String(fields.effectiveTo).trim() : null;
+  const fiscalYear = fields.fiscalYear || '2083/84';
+  const effectiveFrom = fields.effectiveFrom || '2025-07-16';
+  const activeVal = fields.isActive ? 1 : 0;
+
   execute(
     `UPDATE tax_slabs
-     SET slab_name = ?, marital_status = ?, min_annual_income = ?, max_annual_income = ?, tax_rate_percent = ?, is_active = ?
+     SET slab_name = ?, marital_status = ?, min_annual_income = ?, max_annual_income = ?,
+         tax_rate_percent = ?, fiscal_year = ?, effective_from = ?, effective_to = ?, is_active = ?
      WHERE id = ?`,
     [
       fields.slabName,
       fields.maritalStatus || 'single',
       Number(fields.minAnnualIncome),
-      fields.maxAnnualIncome === null ||
-      fields.maxAnnualIncome === '' ||
-      fields.maxAnnualIncome === undefined
-        ? null
-        : Number(fields.maxAnnualIncome),
+      maxVal,
       Number(fields.taxRatePercent),
-      fields.isActive ? 1 : 0,
+      fiscalYear,
+      effectiveFrom,
+      toVal,
+      activeVal,
       id,
+    ]
+  );
+
+  execute(
+    `INSERT OR REPLACE INTO tax_rules (
+      rule_code, rule_name, marital_status, fiscal_year, effective_from, effective_to,
+      min_annual_income, max_annual_income, tax_rate_percent, is_active
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      `SLAB-${id}`,
+      fields.slabName,
+      fields.maritalStatus || 'single',
+      fiscalYear,
+      effectiveFrom,
+      toVal,
+      Number(fields.minAnnualIncome),
+      maxVal,
+      Number(fields.taxRatePercent),
+      activeVal,
     ]
   );
 }
 
 export async function deleteTaxSlab(id) {
   execute('DELETE FROM tax_slabs WHERE id = ?', [id]);
+  execute('DELETE FROM tax_rules WHERE rule_code = ?', [`SLAB-${id}`]);
 }
 
 export async function getPayrollSettings() {
@@ -122,6 +187,7 @@ export async function updatePayrollSettings(fields) {
          dashain_bonus_enabled = ?, dashain_bonus_month_bs = ?, dashain_bonus_multiplier = ?,
          default_allowance_housing = ?, default_allowance_transport = ?, default_allowance_medical = ?,
          default_bank_format = ?,
+         language = ?, date_format = ?,
          updated_at = datetime('now')
      WHERE id = 1`,
     [
@@ -146,6 +212,21 @@ export async function updatePayrollSettings(fields) {
       Number(fields.default_allowance_transport),
       Number(fields.default_allowance_medical),
       fields.default_bank_format,
+      fields.language === 'ne' ? 'ne' : 'en',
+      ['BS', 'AD', 'BOTH'].includes(fields.date_format) ? fields.date_format : 'BOTH',
+    ]
+  );
+
+  execute(
+    `INSERT OR REPLACE INTO companies (id, name, pan_number, ssf_code, fiscal_year, currency_code, language, date_format, updated_at)
+     VALUES (1, ?, ?, ?, ?, 'NPR', ?, ?, datetime('now'))`,
+    [
+      fields.company_name,
+      fields.company_pan,
+      fields.company_ssf_code,
+      fields.fiscal_year,
+      fields.language === 'ne' ? 'ne' : 'en',
+      ['BS', 'AD', 'BOTH'].includes(fields.date_format) ? fields.date_format : 'BOTH',
     ]
   );
   return getPayrollSettings();
@@ -173,4 +254,42 @@ export async function listAuditLogs(limit = 100) {
     }
     return { ...row, details: parsedDetails };
   });
+}
+
+export async function getCompanyProfile() {
+  return queryOne('SELECT * FROM companies WHERE id = 1 LIMIT 1');
+}
+
+export async function getTodayAttendanceCounts() {
+  const row = queryOne(
+    `SELECT
+       SUM(CASE WHEN status IN ('present', 'late', 'half_day') THEN 1 ELSE 0 END) AS present_today,
+       SUM(CASE WHEN status = 'on_leave' THEN 1 ELSE 0 END) AS on_leave_today
+     FROM attendance
+     WHERE attendance_date = date('now')`
+  );
+  const leaveRow = queryOne(
+    `SELECT COUNT(DISTINCT employee_id) AS approved_leave_today
+     FROM leave_requests
+     WHERE status = 'approved'
+       AND start_date <= date('now')
+       AND end_date >= date('now')`
+  );
+  return {
+    presentToday: Number(row?.present_today || 0),
+    onLeaveToday: Math.max(Number(row?.on_leave_today || 0), Number(leaveRow?.approved_leave_today || 0)),
+  };
+}
+
+export async function listPendingPasswordResets() {
+  return queryAll(
+    `SELECT pr.id, pr.identifier, pr.selected_role, pr.status, pr.requested_at,
+            u.email AS matched_email, e.employee_code, e.first_name, e.last_name
+     FROM password_reset_requests pr
+     LEFT JOIN users u ON u.id = pr.user_id
+     LEFT JOIN employees e ON e.user_id = u.id
+     WHERE pr.status = 'pending'
+     ORDER BY pr.id DESC
+     LIMIT 25`
+  );
 }

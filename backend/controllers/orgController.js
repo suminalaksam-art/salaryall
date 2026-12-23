@@ -8,16 +8,24 @@ import {
   createTaxSlab,
   deleteDepartment,
   deleteTaxSlab,
+  getCompanyProfile,
   getPayrollSettings,
+  getTodayAttendanceCounts,
   listAuditLogs,
   listDepartments,
   listDesignations,
+  listPendingPasswordResets,
   listTaxSlabs,
   updatePayrollSettings,
   updateTaxSlab,
 } from '../models/orgModel.js';
 import { listPayrollRuns, listSalaryAdvances } from '../models/payrollModel.js';
 import { logAudit } from '../services/auditService.js';
+import {
+  listNotificationsForUser,
+  markAllNotificationsReadForUser,
+  markNotificationReadForUser,
+} from '../services/notificationService.js';
 
 const departmentSchema = z.object({
   name: z.string().min(2).max(100),
@@ -35,6 +43,9 @@ const taxSlabSchema = z.object({
   minAnnualIncome: z.coerce.number().nonnegative(),
   maxAnnualIncome: z.union([z.coerce.number().nonnegative(), z.null(), z.literal('')]).optional(),
   taxRatePercent: z.coerce.number().min(0).max(60),
+  fiscalYear: z.string().min(4).max(16).optional(),
+  effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  effectiveTo: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.null(), z.literal('')]).optional(),
   isActive: z.union([z.boolean(), z.number()]).default(true),
 });
 
@@ -211,6 +222,10 @@ export async function putSettings(req, res, next) {
         b.default_allowance_medical ?? current.default_allowance_medical
       ),
       default_bank_format: String(b.default_bank_format ?? current.default_bank_format),
+      language: b.language === 'ne' ? 'ne' : b.language === 'en' ? 'en' : current.language || 'en',
+      date_format: ['BS', 'AD', 'BOTH'].includes(b.date_format)
+        ? b.date_format
+        : current.date_format || 'BOTH',
     };
     const updated = await updatePayrollSettings(merged);
     await logAudit({
@@ -236,13 +251,14 @@ export async function getAuditLogs(req, res, next) {
 
 export async function getDashboardSummary(_req, res, next) {
   try {
-    const [employees, payrolls, leaves, departments, advances, settings] = await Promise.all([
+    const [employees, payrolls, leaves, departments, advances, settings, attendanceCounts] = await Promise.all([
       listEmployees(),
       listPayrollRuns(),
       listLeaveRequests(),
       listDepartments(),
       listSalaryAdvances(),
       getPayrollSettings(),
+      getTodayAttendanceCounts(),
     ]);
 
     const activeEmployees = employees.filter((e) => e.employment_status === 'active');
@@ -309,12 +325,27 @@ export async function getDashboardSummary(_req, res, next) {
       };
     });
 
+    const latestRows =
+      latestPeriod.period !== 'N/A'
+        ? payrolls.filter((p) => `${p.pay_year}-${String(p.pay_month).padStart(2, '0')}` === latestPeriod.period)
+        : [];
+    const latestPayrollStatus = !latestRows.length
+      ? 'none'
+      : latestRows.every((p) => p.status === 'paid')
+        ? 'paid'
+        : latestRows.some((p) => p.status === 'draft')
+          ? 'draft'
+          : 'finalized';
+
     res.json({
       kpis: {
         totalEmployees: employees.length,
         activeEmployees: activeEmployees.length,
+        presentToday: attendanceCounts.presentToday,
+        onLeaveToday: attendanceCounts.onLeaveToday,
         pendingLeaves: pendingLeaves.length,
         latestPeriod: latestPeriod.period,
+        latestPayrollStatus,
         latestGrossPayroll: Math.round(latestPeriod.gross * 100) / 100,
         latestNetPayroll: Math.round(latestPeriod.net * 100) / 100,
         latestTaxWithheld: Math.round(latestPeriod.tax * 100) / 100,
@@ -327,6 +358,24 @@ export async function getDashboardSummary(_req, res, next) {
       monthlyTrend,
       deptBreakdown,
     });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getCompany(_req, res, next) {
+  try {
+    const company = await getCompanyProfile();
+    res.json({ company });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getPasswordResetRequests(_req, res, next) {
+  try {
+    const requests = await listPendingPasswordResets();
+    res.json({ requests });
   } catch (err) {
     next(err);
   }
@@ -396,6 +445,51 @@ export async function exportPayrollCsv(req, res, next) {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="salarypayroll-report.csv"');
     res.send(csvLines.join('\n'));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getNotifications(req, res, next) {
+  try {
+    const notifications = listNotificationsForUser({
+      userId: req.user.userId,
+      role: req.user.role,
+      limit: req.query.limit,
+    });
+    const unreadCount = notifications.filter((n) => Number(n.is_read) === 0).length;
+    res.json({ notifications, unreadCount });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function patchNotificationRead(req, res, next) {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new HttpError(400, 'Invalid notification ID');
+    }
+    const result = markNotificationReadForUser({
+      notificationId: id,
+      userId: req.user.userId,
+      role: req.user.role,
+    });
+    if (!result.found) throw new HttpError(404, 'Notification not found');
+    if (!result.allowed) throw new HttpError(403, 'You cannot modify this notification');
+    res.json({ message: 'Notification marked as read' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function patchAllNotificationsRead(req, res, next) {
+  try {
+    markAllNotificationsReadForUser({
+      userId: req.user.userId,
+      role: req.user.role,
+    });
+    res.json({ message: 'All notifications marked as read' });
   } catch (err) {
     next(err);
   }

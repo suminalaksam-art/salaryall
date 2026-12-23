@@ -74,10 +74,14 @@ export async function listLeaveRequests({ employeeId = null } = {}) {
   const params = employeeId ? [employeeId] : [];
   return queryAll(
     `SELECT lr.*, lt.name AS leave_type_name, lt.is_paid,
-            e.employee_code, e.first_name, e.last_name
+            e.employee_code, e.first_name, e.last_name,
+            ru.email AS reviewed_by_email,
+            TRIM(COALESCE(re.first_name, '') || ' ' || COALESCE(re.last_name, '')) AS reviewed_by_name
      FROM leave_requests lr
      INNER JOIN leave_types lt ON lt.id = lr.leave_type_id
      INNER JOIN employees e ON e.id = lr.employee_id
+     LEFT JOIN users ru ON ru.id = lr.reviewed_by
+     LEFT JOIN employees re ON re.user_id = lr.reviewed_by
      ${where}
      ORDER BY lr.id DESC`,
     params
@@ -100,8 +104,22 @@ export async function createLeaveRequest({
   return res.insertId;
 }
 
-export async function reviewLeaveRequest({ tx, leaveRequestId, status, reviewerUserId }) {
-  const reqRow = tx.queryOne('SELECT * FROM leave_requests WHERE id = ?', [leaveRequestId]);
+export async function reviewLeaveRequest({
+  tx,
+  leaveRequestId,
+  status,
+  reviewerUserId,
+  reviewRemarks = null,
+}) {
+  const reqRow = tx.queryOne(
+    `SELECT lr.*, lt.name AS leave_type_name, lt.is_paid,
+            e.user_id AS employee_user_id, e.first_name, e.last_name, e.employee_code
+     FROM leave_requests lr
+     INNER JOIN leave_types lt ON lt.id = lr.leave_type_id
+     INNER JOIN employees e ON e.id = lr.employee_id
+     WHERE lr.id = ?`,
+    [leaveRequestId]
+  );
   if (!reqRow) return null;
   if (reqRow.status !== 'pending') {
     const err = new Error(`Leave request is already ${reqRow.status}`);
@@ -109,13 +127,24 @@ export async function reviewLeaveRequest({ tx, leaveRequestId, status, reviewerU
     throw err;
   }
 
+  const cleanRemarks =
+    reviewRemarks && String(reviewRemarks).trim() ? String(reviewRemarks).trim().slice(0, 500) : null;
+
   tx.execute(
-    "UPDATE leave_requests SET status = ?, reviewed_by = ?, reviewed_at = datetime('now') WHERE id = ?",
-    [status, reviewerUserId, leaveRequestId]
+    "UPDATE leave_requests SET status = ?, reviewed_by = ?, reviewed_at = datetime('now'), review_remarks = ? WHERE id = ?",
+    [status, reviewerUserId, cleanRemarks, leaveRequestId]
   );
 
   if (status === 'approved') {
     const leaveYear = new Date(reqRow.start_date).getFullYear();
+    const ltRow = tx.queryOne('SELECT default_days_per_year FROM leave_types WHERE id = ?', [
+      reqRow.leave_type_id,
+    ]);
+    tx.execute(
+      `INSERT OR IGNORE INTO leave_balances (employee_id, leave_type_id, leave_year, allocated_days, used_days)
+       VALUES (?, ?, ?, ?, 0)`,
+      [reqRow.employee_id, reqRow.leave_type_id, leaveYear, Number(ltRow?.default_days_per_year || 0)]
+    );
     tx.execute(
       `UPDATE leave_balances
        SET used_days = used_days + ?
@@ -123,7 +152,7 @@ export async function reviewLeaveRequest({ tx, leaveRequestId, status, reviewerU
       [reqRow.total_days, reqRow.employee_id, reqRow.leave_type_id, leaveYear]
     );
   }
-  return reqRow;
+  return { ...reqRow, status, review_remarks: cleanRemarks };
 }
 
 export async function cancelLeaveRequest({ leaveRequestId, employeeId }) {

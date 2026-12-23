@@ -5,17 +5,29 @@ import { signAuthToken } from '../middleware/authMiddleware.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import {
   createBootstrapAdmin,
-  findUserByEmail,
+  createPasswordResetRequest,
   findUserById,
+  findUserByIdentifier,
   hasAnyAdminUser,
   updateUserLastLogin,
   updateUserPasswordHash,
 } from '../models/authModel.js';
 import { logAudit } from '../services/auditService.js';
 
-const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
+const loginSchema = z
+  .object({
+    identifier: z.string().min(2).max(160).optional(),
+    email: z.string().min(2).max(160).optional(),
+    password: z.string().min(1),
+    selectedRole: z.enum(['admin', 'employee']).optional(),
+  })
+  .refine((data) => Boolean((data.identifier || data.email || '').trim()), {
+    message: 'Email or Employee ID is required',
+  });
+
+const forgotPasswordSchema = z.object({
+  identifier: z.string().min(2).max(160),
+  selectedRole: z.enum(['admin', 'employee']).optional(),
 });
 
 const bootstrapSchema = z.object({
@@ -125,17 +137,35 @@ export async function login(req, res, next) {
     await ensureEnvConfiguredAdmin();
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
-      throw new HttpError(400, 'Valid email and password are required');
+      throw new HttpError(400, parsed.error.issues[0]?.message || 'Valid credentials are required');
     }
 
-    const user = await findUserByEmail(parsed.data.email);
+    const identifier = String(parsed.data.identifier || parsed.data.email || '').trim();
+    const user = await findUserByIdentifier(identifier);
     if (!user || Number(user.is_active) !== 1 || !user.password_hash) {
-      throw new HttpError(401, 'Invalid email or password');
+      throw new HttpError(401, 'Invalid email / Employee ID or password');
     }
 
     const valid = await bcrypt.compare(parsed.data.password, user.password_hash);
     if (!valid) {
-      throw new HttpError(401, 'Invalid email or password');
+      throw new HttpError(401, 'Invalid email / Employee ID or password');
+    }
+
+    // Strict server-side role verification against the database account role
+    const selectedRole = parsed.data.selectedRole;
+    if (selectedRole && user.role !== selectedRole) {
+      await logAudit({
+        userId: user.id,
+        action: 'LOGIN_ROLE_MISMATCH',
+        entityName: 'users',
+        entityId: user.id,
+        details: { selectedRole, actualRole: user.role },
+      });
+      const roleLabel = user.role === 'admin' ? 'Admin' : 'Employee';
+      throw new HttpError(
+        403,
+        `This account is registered as ${roleLabel}. Please switch to the ${roleLabel} option and sign in again.`
+      );
     }
 
     await updateUserLastLogin(user.id);
@@ -218,6 +248,39 @@ export async function changePassword(req, res, next) {
     });
 
     res.json({ message: 'Password updated successfully' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function forgotPassword(req, res, next) {
+  try {
+    const parsed = forgotPasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new HttpError(400, 'Enter your email address or Employee ID');
+    }
+
+    const identifier = parsed.data.identifier.trim();
+    const matchedUser = await findUserByIdentifier(identifier);
+    const requestId = await createPasswordResetRequest({
+      identifier,
+      userId: matchedUser?.id ?? null,
+      selectedRole: parsed.data.selectedRole ?? null,
+    });
+
+    await logAudit({
+      userId: matchedUser?.id ?? null,
+      action: 'PASSWORD_RESET_REQUESTED',
+      entityName: 'password_reset_requests',
+      entityId: requestId,
+      details: { selectedRole: parsed.data.selectedRole ?? null },
+    });
+
+    // Always return the same neutral message so account existence is never leaked
+    res.json({
+      message:
+        'If an active account matches that Email or Employee ID, your reset request has been logged for your company administrator.',
+    });
   } catch (err) {
     next(err);
   }

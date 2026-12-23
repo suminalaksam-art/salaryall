@@ -67,6 +67,9 @@ export interface TaxSlab {
   min_annual_income: number;
   max_annual_income: number | null;
   tax_rate_percent: number;
+  fiscal_year?: string;
+  effective_from?: string;
+  effective_to?: string | null;
   is_active: number;
 }
 
@@ -93,6 +96,8 @@ export interface PayrollSettings {
   default_allowance_transport: number;
   default_allowance_medical: number;
   default_bank_format: string;
+  language?: 'en' | 'ne';
+  date_format?: 'BS' | 'AD' | 'BOTH';
 }
 
 export interface SalaryAdvance {
@@ -158,6 +163,11 @@ export interface LeaveRequest {
   total_days: number;
   reason: string;
   status: 'pending' | 'approved' | 'rejected' | 'cancelled';
+  reviewed_by?: number | null;
+  reviewed_at?: string | null;
+  reviewed_by_email?: string | null;
+  reviewed_by_name?: string | null;
+  review_remarks?: string | null;
   created_at: string;
 }
 
@@ -213,6 +223,38 @@ export interface PayslipDetail extends PayrollRecord {
   bank_account_number: string;
 }
 
+export interface PaymentRecord {
+  id: number;
+  payroll_id: number;
+  employee_id: number;
+  employee_code: string;
+  first_name: string;
+  last_name: string;
+  department_name: string;
+  amount_paid: number;
+  payment_method: 'bank_transfer' | 'cheque' | 'cash';
+  transaction_reference: string;
+  payment_date: string;
+  pay_month: number;
+  pay_year: number;
+  bs_month?: number | null;
+  bs_year?: number | null;
+  payslip_id?: number | null;
+  payslip_number?: string | null;
+  bank_name?: string | null;
+  bank_account_number?: string | null;
+}
+
+export interface PayrollDetailLine {
+  id: number;
+  payroll_id: number;
+  component_code: string;
+  component_name: string;
+  component_type: 'earning' | 'deduction' | 'employer_contribution';
+  amount: number;
+  remarks?: string | null;
+}
+
 export interface AuditLog {
   id: number;
   user_id: number | null;
@@ -221,6 +263,19 @@ export interface AuditLog {
   entity_name: string;
   entity_id: number | null;
   details: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface NotificationRecord {
+  id: number;
+  user_id: number | null;
+  target_role: 'admin' | 'employee' | 'all' | null;
+  title: string;
+  message: string;
+  category: 'leave' | 'salary' | 'payslip' | 'payment' | 'profile' | 'attendance' | 'general';
+  entity_type: string | null;
+  entity_id: number | null;
+  is_read: number;
   created_at: string;
 }
 

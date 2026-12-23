@@ -17,11 +17,8 @@ export const AdminAuditLogsPage: React.FC = () => {
     <div className="surface-card overflow-hidden rounded-2xl">
       <div className="border-b border-[#E2E8F0] px-5 py-4">
         <h2 className="font-display text-sm font-semibold text-[#0F172A]">
-          Security &amp; Payroll Audit Reports
+          Audit Logs
         </h2>
-        <p className="text-xs text-slate-500">
-          Immutable log of logins, salary revisions, leave decisions, and payroll finalizations.
-        </p>
       </div>
       {error && (
         <div className="m-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-red-700">

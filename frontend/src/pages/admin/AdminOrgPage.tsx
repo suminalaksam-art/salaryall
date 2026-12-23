@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Calendar, Landmark, Plus, Save, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { useLanguage } from '../../context/LanguageContext';
 import { api, extractErrorMessage, formatMoney } from '../../services/api';
 import { Department, Designation, PayrollSettings, TaxSlab } from '../../types/api';
 import { BS_MONTHS } from '../../utils/nepaliCalendar';
 
 export const AdminOrgPage: React.FC = () => {
+  const { setLanguage, setDateFormat } = useLanguage();
   const [departments, setDepartments] = useState<Department[]>([]);
   const [designations, setDesignations] = useState<Designation[]>([]);
   const [taxSlabs, setTaxSlabs] = useState<TaxSlab[]>([]);
@@ -20,6 +22,9 @@ export const AdminOrgPage: React.FC = () => {
     minAnnualIncome: '0',
     maxAnnualIncome: '',
     taxRatePercent: '10',
+    fiscalYear: '2083/84',
+    effectiveFrom: '2025-07-16',
+    effectiveTo: '',
   });
 
   const [savingSettings, setSavingSettings] = useState(false);
@@ -61,7 +66,17 @@ export const AdminOrgPage: React.FC = () => {
     try {
       const res = await api.put<{ settings: PayrollSettings }>('/settings', settings);
       setSettings(res.data.settings);
-      setNotice('All payroll, calendar, bonus, and statutory settings saved.');
+      if (res.data.settings.language === 'ne' || res.data.settings.language === 'en') {
+        setLanguage(res.data.settings.language);
+      }
+      if (
+        res.data.settings.date_format === 'BS' ||
+        res.data.settings.date_format === 'AD' ||
+        res.data.settings.date_format === 'BOTH'
+      ) {
+        setDateFormat(res.data.settings.date_format);
+      }
+      setNotice('All payroll, calendar, language, bonus, and statutory settings saved.');
     } catch (err) {
       setError(extractErrorMessage(err, 'Unable to save settings'));
     } finally {
@@ -131,6 +146,9 @@ export const AdminOrgPage: React.FC = () => {
         minAnnualIncome: Number(newSlab.minAnnualIncome),
         maxAnnualIncome: newSlab.maxAnnualIncome ? Number(newSlab.maxAnnualIncome) : null,
         taxRatePercent: Number(newSlab.taxRatePercent),
+        fiscalYear: newSlab.fiscalYear || '2083/84',
+        effectiveFrom: newSlab.effectiveFrom || '2025-07-16',
+        effectiveTo: newSlab.effectiveTo || null,
         isActive: true,
       });
       setNewSlab({
@@ -139,6 +157,9 @@ export const AdminOrgPage: React.FC = () => {
         minAnnualIncome: '0',
         maxAnnualIncome: '',
         taxRatePercent: '10',
+        fiscalYear: settings?.fiscal_year || '2083/84',
+        effectiveFrom: '2025-07-16',
+        effectiveTo: '',
       });
       setNotice('New IRD tax slab added.');
       await loadAll();
@@ -277,6 +298,36 @@ export const AdminOrgPage: React.FC = () => {
                     }
                     className="input-modern font-mono w-full rounded-xl px-3 py-1.5"
                   />
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium text-slate-600">Display Language</label>
+                  <select
+                    value={settings.language || 'en'}
+                    onChange={(e) =>
+                      setSettings({ ...settings, language: e.target.value as 'en' | 'ne' })
+                    }
+                    className="input-modern w-full rounded-xl px-3 py-1.5"
+                  >
+                    <option value="en">English</option>
+                    <option value="ne">नेपाली (Nepali)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium text-slate-600">Date Display</label>
+                  <select
+                    value={settings.date_format || 'BOTH'}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        date_format: e.target.value as 'BS' | 'AD' | 'BOTH',
+                      })
+                    }
+                    className="input-modern w-full rounded-xl px-3 py-1.5"
+                  >
+                    <option value="BOTH">BS + AD (Both)</option>
+                    <option value="BS">Bikram Sambat (BS)</option>
+                    <option value="AD">Gregorian (AD)</option>
+                  </select>
                 </div>
               </div>
             </div>
@@ -474,14 +525,9 @@ export const AdminOrgPage: React.FC = () => {
       {/* UNIFIED TAX SLABS (SINGLE VS MARRIED) */}
       <div className="surface-card overflow-hidden rounded-2xl">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] px-5 py-3.5">
-          <div>
-            <h2 className="font-display text-sm font-bold text-[#0F172A]">
-              Nepal IRD Tax Slabs (Single vs. Married Thresholds)
-            </h2>
-            <p className="text-xs text-slate-500">
-              Progressive annual income brackets applied automatically during payroll calculation.
-            </p>
-          </div>
+          <h2 className="font-display text-sm font-bold text-[#0F172A]">
+            IRD Tax Slabs (Single &amp; Married)
+          </h2>
         </div>
 
         <form
@@ -563,7 +609,13 @@ export const AdminOrgPage: React.FC = () => {
                   <tbody className="divide-y divide-[#E2E8F0]">
                     {rows.map((s) => (
                       <tr key={s.id} className="hover:bg-[#ECFDF5]/40">
-                        <td className="px-4 py-2 font-medium text-[#0F172A]">{s.slab_name}</td>
+                        <td className="px-4 py-2">
+                          <div className="font-medium text-[#0F172A]">{s.slab_name}</div>
+                          <div className="font-mono text-[10px] text-slate-500">
+                            FY {s.fiscal_year || '2083/84'} · From {s.effective_from || '2025-07-16'}
+                            {s.effective_to ? ` to ${s.effective_to}` : ''}
+                          </div>
+                        </td>
                         <td className="font-mono px-3 py-2 text-right text-slate-600">
                           {formatMoney(s.min_annual_income)} –{' '}
                           {s.max_annual_income === null ? '∞' : formatMoney(s.max_annual_income)}

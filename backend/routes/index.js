@@ -5,6 +5,7 @@ import rateLimit from 'express-rate-limit';
 import {
   bootstrapAdmin,
   changePassword,
+  forgotPassword,
   getSetupStatus,
   login,
   me,
@@ -24,17 +25,23 @@ import {
   getSalaryStructures,
   onboardEmployee,
   postSalaryStructure,
+  resetEmployeePassword,
   toggleEmployeeStatus,
   updateEmployee,
 } from '../controllers/employeeController.js';
 import {
   exportPayrollCsv,
   getAuditLogs,
+  getCompany,
   getDashboardSummary,
   getDepartments,
   getDesignations,
+  getNotifications,
+  getPasswordResetRequests,
   getSettings,
   getTaxSlabs,
+  patchAllNotificationsRead,
+  patchNotificationRead,
   postDepartment,
   postDesignation,
   postTaxSlab,
@@ -48,9 +55,12 @@ import {
   downloadPayslipPdf,
   getAdvances,
   getBonusesDeductions,
+  getPayments,
+  getPayrollDetails,
   getPayrolls,
   getPayslipDetail,
   getPayslips,
+  getSalaryComponents,
   patchAdvanceStatus,
   patchFinalizePayroll,
   postAdvance,
@@ -87,6 +97,7 @@ router.get('/proposal/pdf', (_req, res) => {
 router.get('/auth/setup-status', getSetupStatus);
 router.post('/auth/bootstrap-admin', authLimiter, bootstrapAdmin);
 router.post('/auth/login', authLimiter, login);
+router.post('/auth/forgot-password', authLimiter, forgotPassword);
 
 // Authenticated Session Routes
 router.get('/auth/me', verifyToken, me);
@@ -107,8 +118,13 @@ router.delete('/tax-slabs/:id', verifyToken, requireRole('admin'), removeTaxSlab
 
 router.get('/settings', verifyToken, getSettings);
 router.put('/settings', verifyToken, requireRole('admin'), putSettings);
+router.get('/companies/current', verifyToken, getCompany);
 
 router.get('/audit-logs', verifyToken, requireRole('admin'), getAuditLogs);
+router.get('/password-reset-requests', verifyToken, requireRole('admin'), getPasswordResetRequests);
+router.get('/notifications', verifyToken, getNotifications);
+router.patch('/notifications/read-all', verifyToken, patchAllNotificationsRead);
+router.patch('/notifications/:id/read', verifyToken, patchNotificationRead);
 router.get('/reports/dashboard', verifyToken, requireRole('admin'), getDashboardSummary);
 router.get('/reports/payroll.csv', verifyToken, requireRole('admin'), exportPayrollCsv);
 
@@ -118,9 +134,11 @@ router.post('/employees', verifyToken, requireRole('admin'), onboardEmployee);
 router.get('/employees/:id', verifyToken, getEmployeeDetail);
 router.put('/employees/:id', verifyToken, updateEmployee);
 router.patch('/employees/:id/status', verifyToken, requireRole('admin'), toggleEmployeeStatus);
+router.patch('/employees/:id/reset-password', verifyToken, requireRole('admin'), resetEmployeePassword);
 
 router.get('/salary-structures', verifyToken, getSalaryStructures);
 router.post('/salary-structures/:employeeId', verifyToken, requireRole('admin'), postSalaryStructure);
+router.get('/salary-components', verifyToken, getSalaryComponents);
 
 // Attendance & Leaves
 router.get('/attendance', verifyToken, getAttendance);
@@ -134,9 +152,11 @@ router.patch('/leaves/:id/cancel', verifyToken, cancelOwnLeave);
 
 // Payroll, Advances (Peski), Bonuses, Deductions, Payments & Payslips
 router.get('/payroll', verifyToken, getPayrolls);
+router.get('/payroll/:id/details', verifyToken, getPayrollDetails);
 router.post('/payroll/generate', verifyToken, requireRole('admin'), postGeneratePayroll);
 router.put('/payroll/:id/adjust', verifyToken, requireRole('admin'), putAdjustPayroll);
 router.patch('/payroll/finalize', verifyToken, requireRole('admin'), patchFinalizePayroll);
+router.get('/payments', verifyToken, getPayments);
 router.post('/payments', verifyToken, requireRole('admin'), postPayment);
 
 router.get('/adjustments', verifyToken, requireRole('admin'), getBonusesDeductions);

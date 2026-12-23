@@ -71,6 +71,7 @@ export const AdminEmployeesPage: React.FC = () => {
     otherAllowances: '0',
     providentFundPercent: '10',
     effectiveFrom: new Date().toISOString().slice(0, 10),
+    remarks: '',
   });
 
   const [editForm, setEditForm] = useState({
@@ -211,6 +212,7 @@ export const AdminEmployeesPage: React.FC = () => {
       otherAllowances: String(emp.other_allowances),
       providentFundPercent: String(emp.provident_fund_percent),
       effectiveFrom: new Date().toISOString().slice(0, 10),
+      remarks: '',
     });
     setError('');
   };
@@ -228,9 +230,12 @@ export const AdminEmployeesPage: React.FC = () => {
         otherAllowances: Number(salaryForm.otherAllowances),
         providentFundPercent: Number(salaryForm.providentFundPercent),
         effectiveFrom: salaryForm.effectiveFrom,
+        remarks: salaryForm.remarks.trim() || undefined,
       });
       setSalaryTarget(null);
-      setNotice(`Updated salary structure for ${salaryTarget.first_name} ${salaryTarget.last_name}.`);
+      setNotice(
+        `Updated salary structure for ${salaryTarget.first_name} ${salaryTarget.last_name}. Employee has been notified.`
+      );
       await loadData();
     } catch (err) {
       setError(extractErrorMessage(err, 'Unable to update salary structure'));
@@ -393,38 +398,36 @@ export const AdminEmployeesPage: React.FC = () => {
         </div>
       </div>
 
-      {/* UNIFIED MASTER TABLE: PROFILES + SALARY STRUCTURES + STATUTORY/BANK IN ONE FRAME */}
-      <div className="surface-card overflow-hidden rounded-2xl">
-        <div className="border-b border-[#E2E8F0] px-5 py-3.5">
+      {/* UNIFIED MASTER DIRECTORY: 5-COLUMN FULL-WIDTH TABLE (>= 1024px) & CARDS (< 1024px) */}
+      <div className="surface-card rounded-2xl">
+        <div className="border-b border-[#E2E8F0] px-4 py-3">
           <h2 className="font-display text-sm font-bold text-[#0F172A]">
-            Staff Profiles, Salary Structures &amp; Statutory Enrollments
+            Staff Directory ({filtered.length})
           </h2>
-          <p className="text-xs text-slate-500">
-            Complete PAN, marital status, basic/allowances compensation, SSF/EPF/CIT enrollments, and bank disbursement details.
-          </p>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs">
+
+        {/* Desktop Table (>= 1024px) — 100% width, zero horizontal scrollbar */}
+        <div className="hidden lg:block">
+          <table className="w-full table-fixed border-collapse text-left text-xs">
             <thead>
-              <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] font-semibold text-slate-600">
-                <th className="px-5 py-3">Staff Member</th>
-                <th className="px-3 py-3">PAN &amp; Marital</th>
-                <th className="px-3 py-3 text-right">Salary &amp; Allowances</th>
-                <th className="px-3 py-3">SSF / EPF / CIT &amp; Bank</th>
-                <th className="px-3 py-3">Status</th>
-                <th className="px-5 py-3 text-right">Actions</th>
+              <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold text-slate-600">
+                <th className="w-[26%] px-3 py-2.5">Employee</th>
+                <th className="w-[13%] px-2 py-2.5">Status</th>
+                <th className="w-[23%] px-2 py-2.5 text-right">Salary</th>
+                <th className="w-[23%] px-2 py-2.5">Bank</th>
+                <th className="w-[15%] px-3 py-2.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E2E8F0]">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-8 text-center text-sm text-slate-500">
+                  <td colSpan={5} className="px-4 py-8 text-center text-sm text-slate-500">
                     Loading staff directory...
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-8 text-center text-sm text-slate-500">
+                  <td colSpan={5} className="px-4 py-8 text-center text-sm text-slate-500">
                     No staff members match your filter.
                   </td>
                 </tr>
@@ -436,69 +439,86 @@ export const AdminEmployeesPage: React.FC = () => {
                     Number(emp.medical_allowance || 0) +
                     Number(emp.other_allowances || 0);
                   const gross = Number(emp.basic_salary || 0) + allowances;
+                  const pan = emp.pan_number || emp.tax_id_number || '—';
+                  const hasStatutory =
+                    Number(emp.enroll_ssf) === 1 ||
+                    Number(emp.enroll_epf) === 1 ||
+                    Number(emp.cit_monthly_amount || 0) > 0;
                   return (
-                    <tr key={emp.id} className="transition-colors hover:bg-[#ECFDF5]/40">
-                      <td className="px-5 py-3">
-                        <div className="font-semibold text-[#0F172A]">
+                    <tr key={emp.id} className="align-top transition-colors hover:bg-[#ECFDF5]/40">
+                      <td className="px-3 py-2.5">
+                        <div className="text-[13px] font-semibold leading-snug text-[#0F172A] break-words">
                           {emp.first_name} {emp.last_name}
                         </div>
-                        <div className="text-[11px] text-slate-500">
-                          <span className="font-mono">{emp.employee_code}</span> ·{' '}
-                          {emp.department_name} ({emp.designation_title})
+                        <div className="mt-0.5 text-xs leading-snug text-slate-600 break-words">
+                          <span className="font-mono font-medium text-[#0F172A]">
+                            {emp.employee_code}
+                          </span>{' '}
+                          · {emp.department_name}
+                        </div>
+                        <div className="text-xs leading-snug text-slate-500 break-words">
+                          {emp.designation_title}
+                        </div>
+                        <div className="mt-1 font-mono text-xs text-slate-600 break-all">
+                          PAN: {pan}
                         </div>
                       </td>
-                      <td className="px-3 py-3">
-                        <div className="font-mono font-medium text-[#0F172A]">
-                          {emp.pan_number || emp.tax_id_number || '—'}
+                      <td className="px-2 py-2.5">
+                        <div className="flex flex-col items-start gap-1.5">
+                          <StatusBadge status={emp.employment_status} />
+                          <span className="inline-block rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 capitalize">
+                            {emp.marital_status || 'single'}
+                          </span>
                         </div>
-                        <span className="mt-0.5 inline-block rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700 capitalize">
-                          {emp.marital_status || 'single'}
-                        </span>
                       </td>
-                      <td className="px-3 py-3 text-right">
-                        <div className="font-mono font-bold text-[#047857]">
+                      <td className="px-2 py-2.5 text-right">
+                        <div className="font-mono whitespace-nowrap text-[13px] font-bold text-[#047857]">
                           {formatMoney(gross)}
                         </div>
-                        <div className="font-mono text-[11px] text-slate-500">
-                          Base {formatMoney(emp.basic_salary)} + {formatMoney(allowances)}
+                        <div className="mt-0.5 font-mono whitespace-nowrap text-xs text-slate-600">
+                          Base: {formatMoney(emp.basic_salary)}
+                        </div>
+                        <div className="font-mono whitespace-nowrap text-xs text-slate-500">
+                          Allow: {formatMoney(allowances)}
                         </div>
                       </td>
-                      <td className="px-3 py-3">
-                        <div className="flex flex-wrap items-center gap-1">
-                          {Number(emp.enroll_ssf) === 1 && (
-                            <span className="inline-flex items-center gap-0.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-semibold text-[#047857]">
-                              <ShieldCheck className="h-3 w-3 text-[#10B981]" />
-                              SSF 31%
-                            </span>
-                          )}
-                          {Number(emp.enroll_epf) === 1 && (
-                            <span className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
-                              EPF
-                            </span>
-                          )}
-                          {Number(emp.cit_monthly_amount || 0) > 0 && (
-                            <span className="font-mono rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
-                              CIT {formatMoney(emp.cit_monthly_amount)}
-                            </span>
-                          )}
+                      <td className="px-2 py-2.5">
+                        <div className="flex items-start gap-1.5 text-xs font-medium text-[#0F172A]">
+                          <Building className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                          <span className="break-words">{emp.bank_name || 'Bank'}</span>
                         </div>
-                        <div className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-500">
-                          <Building className="h-3 w-3 text-slate-400" />
-                          <span>{emp.bank_name || 'Bank'}</span>
-                          <span className="font-mono">{emp.bank_account_number || '—'}</span>
+                        <div className="mt-0.5 pl-5 font-mono text-xs text-slate-600 break-all">
+                          {emp.bank_account_number || '—'}
                         </div>
+                        {hasStatutory && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                            {Number(emp.enroll_ssf) === 1 && (
+                              <span className="inline-flex items-center gap-0.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-xs font-semibold text-[#047857] whitespace-nowrap">
+                                <ShieldCheck className="h-3 w-3 shrink-0 text-[#10B981]" />
+                                SSF 31%
+                              </span>
+                            )}
+                            {Number(emp.enroll_epf) === 1 && (
+                              <span className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700 whitespace-nowrap">
+                                EPF
+                              </span>
+                            )}
+                            {Number(emp.cit_monthly_amount || 0) > 0 && (
+                              <span className="font-mono rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700 whitespace-nowrap">
+                                CIT {formatMoney(emp.cit_monthly_amount)}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
-                      <td className="px-3 py-3">
-                        <StatusBadge status={emp.employment_status} />
-                      </td>
-                      <td className="px-5 py-3 text-right">
-                        <div className="inline-flex items-center gap-1.5">
+                      <td className="px-3 py-2.5 text-right">
+                        <div className="flex flex-col items-end gap-1.5 xl:flex-row xl:flex-wrap xl:justify-end">
                           <button
                             type="button"
                             onClick={() => openEditProfile(emp)}
                             className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-[#A7F3D0] hover:bg-[#ECFDF5] hover:text-[#047857]"
                           >
-                            <Edit3 className="h-3 w-3" />
+                            <Edit3 className="h-3 w-3 shrink-0" />
                             Profile
                           </button>
                           <button
@@ -506,7 +526,7 @@ export const AdminEmployeesPage: React.FC = () => {
                             onClick={() => openSalaryUpdate(emp)}
                             className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 text-xs font-semibold text-[#047857] hover:bg-[#A7F3D0]/50"
                           >
-                            <DollarSign className="h-3 w-3" />
+                            <DollarSign className="h-3 w-3 shrink-0" />
                             Salary
                           </button>
                           <button
@@ -515,6 +535,11 @@ export const AdminEmployeesPage: React.FC = () => {
                             className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
                             title={
                               emp.employment_status === 'active' ? 'Deactivate' : 'Activate'
+                            }
+                            aria-label={
+                              emp.employment_status === 'active'
+                                ? `Deactivate ${emp.first_name} ${emp.last_name}`
+                                : `Activate ${emp.first_name} ${emp.last_name}`
                             }
                           >
                             {emp.employment_status === 'active' ? (
@@ -531,6 +556,162 @@ export const AdminEmployeesPage: React.FC = () => {
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* Tablet & Mobile Card View (< 1024px) */}
+        <div className="lg:hidden">
+          {loading ? (
+            <div className="px-4 py-8 text-center text-sm text-slate-500">
+              Loading staff directory...
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="px-4 py-8 text-center text-sm text-slate-500">
+              No staff members match your filter.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2">
+              {filtered.map((emp) => {
+                const allowances =
+                  Number(emp.housing_allowance || 0) +
+                  Number(emp.transport_allowance || 0) +
+                  Number(emp.medical_allowance || 0) +
+                  Number(emp.other_allowances || 0);
+                const gross = Number(emp.basic_salary || 0) + allowances;
+                const pan = emp.pan_number || emp.tax_id_number || '—';
+                const hasStatutory =
+                  Number(emp.enroll_ssf) === 1 ||
+                  Number(emp.enroll_epf) === 1 ||
+                  Number(emp.cit_monthly_amount || 0) > 0;
+                return (
+                  <article
+                    key={emp.id}
+                    className="flex flex-col justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-white p-3.5 transition-colors hover:border-[#A7F3D0]"
+                  >
+                    <div className="space-y-2.5">
+                      {/* Header: Employee + Status */}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold leading-snug text-[#0F172A] break-words">
+                            {emp.first_name} {emp.last_name}
+                          </div>
+                          <div className="mt-0.5 text-xs text-slate-600 break-words">
+                            <span className="font-mono font-medium text-[#0F172A]">
+                              {emp.employee_code}
+                            </span>{' '}
+                            · {emp.department_name}
+                          </div>
+                          <div className="text-xs text-slate-500 break-words">
+                            {emp.designation_title}
+                          </div>
+                          <div className="mt-1 font-mono text-xs text-slate-600 break-all">
+                            PAN: {pan}
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          <StatusBadge status={emp.employment_status} />
+                          <span className="inline-block rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 capitalize">
+                            {emp.marital_status || 'single'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Salary Breakdown */}
+                      <div className="rounded-lg bg-[#F8FAFC] px-3 py-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-slate-500">Total Salary</span>
+                          <span className="font-mono whitespace-nowrap text-sm font-bold text-[#047857]">
+                            {formatMoney(gross)}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 font-mono text-xs text-slate-600">
+                          <span className="whitespace-nowrap">
+                            Base: {formatMoney(emp.basic_salary)}
+                          </span>
+                          <span className="whitespace-nowrap">
+                            Allow: {formatMoney(allowances)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Bank & Statutory */}
+                      <div className="space-y-1.5 text-xs">
+                        <div className="flex items-start gap-1.5 text-[#0F172A]">
+                          <Building className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                          <div className="min-w-0">
+                            <div className="font-medium break-words">
+                              {emp.bank_name || 'Bank'}
+                            </div>
+                            <div className="font-mono text-slate-600 break-all">
+                              {emp.bank_account_number || '—'}
+                            </div>
+                          </div>
+                        </div>
+                        {hasStatutory && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {Number(emp.enroll_ssf) === 1 && (
+                              <span className="inline-flex items-center gap-0.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-xs font-semibold text-[#047857] whitespace-nowrap">
+                                <ShieldCheck className="h-3 w-3 shrink-0 text-[#10B981]" />
+                                SSF 31%
+                              </span>
+                            )}
+                            {Number(emp.enroll_epf) === 1 && (
+                              <span className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700 whitespace-nowrap">
+                                EPF
+                              </span>
+                            )}
+                            {Number(emp.cit_monthly_amount || 0) > 0 && (
+                              <span className="font-mono rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700 whitespace-nowrap">
+                                CIT {formatMoney(emp.cit_monthly_amount)}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Actions */}
+                    <div className="flex flex-wrap items-center gap-2 border-t border-[#E2E8F0] pt-2.5">
+                      <button
+                        type="button"
+                        onClick={() => openEditProfile(emp)}
+                        className="inline-flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-[#A7F3D0] hover:bg-[#ECFDF5] hover:text-[#047857]"
+                      >
+                        <Edit3 className="h-3 w-3 shrink-0" />
+                        Profile
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openSalaryUpdate(emp)}
+                        className="inline-flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1.5 text-xs font-semibold text-[#047857] hover:bg-[#A7F3D0]/50"
+                      >
+                        <DollarSign className="h-3 w-3 shrink-0" />
+                        Salary
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmToggle(emp)}
+                        className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        title={
+                          emp.employment_status === 'active' ? 'Deactivate' : 'Activate'
+                        }
+                        aria-label={
+                          emp.employment_status === 'active'
+                            ? `Deactivate ${emp.first_name} ${emp.last_name}`
+                            : `Activate ${emp.first_name} ${emp.last_name}`
+                        }
+                      >
+                        {emp.employment_status === 'active' ? (
+                          <UserX className="h-3.5 w-3.5 text-red-600" />
+                        ) : (
+                          <UserCheck className="h-3.5 w-3.5 text-[#10B981]" />
+                        )}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
@@ -844,9 +1025,15 @@ export const AdminEmployeesPage: React.FC = () => {
                   <input type="number" step="0.1" value={salaryForm.providentFundPercent} onChange={(e) => setSalaryForm({ ...salaryForm, providentFundPercent: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-sm" />
                 </div>
               </div>
-              <div>
-                <label className="mb-1 block text-xs text-slate-600">Effective From</label>
-                <input type="date" required value={salaryForm.effectiveFrom} onChange={(e) => setSalaryForm({ ...salaryForm, effectiveFrom: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-sm" />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs text-slate-600">Effective From</label>
+                  <input type="date" required value={salaryForm.effectiveFrom} onChange={(e) => setSalaryForm({ ...salaryForm, effectiveFrom: e.target.value })} className="input-modern font-mono w-full rounded-xl px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-slate-600">Revision Remarks (optional)</label>
+                  <input type="text" value={salaryForm.remarks} onChange={(e) => setSalaryForm({ ...salaryForm, remarks: e.target.value })} placeholder="e.g. Annual increment" className="input-modern w-full rounded-xl px-3 py-2 text-sm" />
+                </div>
               </div>
               <div className="flex justify-end gap-2 border-t border-[#E2E8F0] pt-4">
                 <button type="button" onClick={() => setSalaryTarget(null)} className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">

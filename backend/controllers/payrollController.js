@@ -8,15 +8,20 @@ import {
   deleteSalaryAdvance,
   finalizePayrollRows,
   generateMonthlyPayroll,
+  getPayrollOwnerById,
   getPayslipById,
   listBonusesAndDeductions,
+  listPayments,
+  listPayrollDetails,
   listPayrollRuns,
   listPayslips,
   listSalaryAdvances,
+  listSalaryComponents,
   recordPayment,
   updateSalaryAdvanceStatus,
 } from '../models/payrollModel.js';
 import { logAudit } from '../services/auditService.js';
+import { createNotification } from '../services/notificationService.js';
 import { streamBulkPayslipsPdf, streamPayslipPdf } from '../services/pdfService.js';
 
 const generateSchema = z.object({
@@ -156,8 +161,9 @@ export async function patchFinalizePayroll(req, res, next) {
       throw new HttpError(400, 'Select at least one draft payroll entry to finalize');
     }
 
-    const finalizedIds = await withTransaction(async (tx) => {
-      const ids = await finalizePayrollRows({ tx, payrollIds: parsed.data.payrollIds });
+    const finalizedItems = await withTransaction(async (tx) => {
+      const items = await finalizePayrollRows({ tx, payrollIds: parsed.data.payrollIds });
+      const ids = items.map((item) => item.id);
       await logAudit({
         userId: req.user.userId,
         action: 'PAYROLL_FINALIZED',
@@ -165,12 +171,26 @@ export async function patchFinalizePayroll(req, res, next) {
         details: { count: ids.length, payrollIds: ids },
         tx,
       });
-      return ids;
+      for (const item of items) {
+        if (item.userId) {
+          createNotification({
+            userId: item.userId,
+            title: 'New Payslip Available',
+            message: `Payslip ${item.payslipNumber} for ${String(item.payMonth).padStart(2, '0')}/${item.payYear} is ready (Net: NPR ${Number(item.netSalary).toLocaleString()}).`,
+            category: 'payslip',
+            entityType: 'payroll',
+            entityId: item.id,
+            createdBy: req.user.userId,
+            tx,
+          });
+        }
+      }
+      return items;
     });
 
     res.json({
-      finalizedCount: finalizedIds.length,
-      finalizedIds,
+      finalizedCount: finalizedItems.length,
+      finalizedIds: finalizedItems.map((i) => i.id),
     });
   } catch (err) {
     next(err);
@@ -184,8 +204,8 @@ export async function postPayment(req, res, next) {
       throw new HttpError(400, parsed.error.issues[0]?.message || 'Invalid payment details');
     }
 
-    const paymentId = await withTransaction(async (tx) => {
-      const id = await recordPayment({
+    const paymentResult = await withTransaction(async (tx) => {
+      const result = await recordPayment({
         tx,
         payrollId: parsed.data.payrollId,
         paymentMethod: parsed.data.paymentMethod,
@@ -197,14 +217,31 @@ export async function postPayment(req, res, next) {
         userId: req.user.userId,
         action: 'PAYMENT_DISBURSED',
         entityName: 'payments',
-        entityId: id,
-        details: { payrollId: parsed.data.payrollId, ref: parsed.data.transactionReference },
+        entityId: result.paymentId,
+        details: {
+          payrollId: parsed.data.payrollId,
+          employeeId: result.employeeId,
+          amountPaid: result.amountPaid,
+          ref: parsed.data.transactionReference,
+        },
         tx,
       });
-      return id;
+      if (result.userId) {
+        createNotification({
+          userId: result.userId,
+          title: 'Salary Payment Recorded',
+          message: `NPR ${Number(result.amountPaid).toLocaleString()} for ${String(result.payMonth).padStart(2, '0')}/${result.payYear} was paid via ${parsed.data.paymentMethod.replace(/_/g, ' ')} (Ref: ${parsed.data.transactionReference}).`,
+          category: 'payment',
+          entityType: 'payments',
+          entityId: result.paymentId,
+          createdBy: req.user.userId,
+          tx,
+        });
+      }
+      return result;
     });
 
-    res.status(201).json({ paymentId });
+    res.status(201).json({ paymentId: paymentResult.paymentId });
   } catch (err) {
     next(err);
   }
@@ -285,6 +322,13 @@ export async function postBonus(req, res, next) {
       throw new HttpError(400, parsed.error.issues[0]?.message || 'Invalid bonus payload');
     }
     const id = await addBonusOrDeduction({ type: 'bonus', ...parsed.data });
+    await logAudit({
+      userId: req.user.userId,
+      action: 'BONUS_ADDED',
+      entityName: 'bonuses',
+      entityId: id,
+      details: parsed.data,
+    });
     res.status(201).json({ id });
   } catch (err) {
     next(err);
@@ -298,6 +342,13 @@ export async function postDeduction(req, res, next) {
       throw new HttpError(400, parsed.error.issues[0]?.message || 'Invalid deduction payload');
     }
     const id = await addBonusOrDeduction({ type: 'deduction', ...parsed.data });
+    await logAudit({
+      userId: req.user.userId,
+      action: 'DEDUCTION_ADDED',
+      entityName: 'deductions',
+      entityId: id,
+      details: parsed.data,
+    });
     res.status(201).json({ id });
   } catch (err) {
     next(err);
@@ -352,6 +403,43 @@ export async function removeAdvance(req, res, next) {
     const id = Number(req.params.id);
     await deleteSalaryAdvance(id);
     res.json({ message: 'Salary advance removed' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getPayments(req, res, next) {
+  try {
+    const employeeId = req.user.role === 'admin' ? null : req.user.employeeId;
+    const payments = await listPayments({ employeeId });
+    res.json({ payments });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getPayrollDetails(req, res, next) {
+  try {
+    const payrollId = Number(req.params.id);
+    if (!Number.isInteger(payrollId) || payrollId <= 0) {
+      throw new HttpError(400, 'Invalid payroll ID');
+    }
+    const owner = await getPayrollOwnerById(payrollId);
+    if (!owner) throw new HttpError(404, 'Payroll record not found');
+    if (req.user.role !== 'admin' && owner.employee_id !== req.user.employeeId) {
+      throw new HttpError(403, 'You can only view your own payroll details');
+    }
+    const details = await listPayrollDetails(payrollId);
+    res.json({ details });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getSalaryComponents(_req, res, next) {
+  try {
+    const components = await listSalaryComponents();
+    res.json({ components });
   } catch (err) {
     next(err);
   }

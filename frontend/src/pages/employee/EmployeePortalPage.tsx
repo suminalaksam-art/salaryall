@@ -19,10 +19,30 @@ import {
   LeaveBalance,
   LeaveRequest,
   LeaveType,
+  NotificationRecord,
+  PaymentRecord,
   PayslipDetail,
 } from '../../types/api';
 import { PayslipModal } from '../../components/PayslipModal';
 import { StatusBadge } from '../../components/StatusBadge';
+import { useLanguage } from '../../context/LanguageContext';
+
+interface SalaryRevision {
+  id: number;
+  basic_salary: number;
+  housing_allowance: number;
+  transport_allowance: number;
+  medical_allowance: number;
+  other_allowances: number;
+  provident_fund_percent: number;
+  effective_from: string;
+  is_current: number;
+  previous_basic_salary?: number | null;
+  previous_allowances_total?: number | null;
+  updated_by_email?: string | null;
+  updated_by_name?: string | null;
+  change_remarks?: string | null;
+}
 
 interface EmployeePortalPageProps {
   activeTab: string;
@@ -34,12 +54,18 @@ export const EmployeePortalPage: React.FC<EmployeePortalPageProps> = ({
   onNavigateTab,
 }) => {
   const { user } = useAuth();
+  const { language, setLanguage, dateFormat, setDateFormat, t } = useLanguage();
   const [profile, setProfile] = useState<EmployeeRecord | null>(null);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
   const [balances, setBalances] = useState<LeaveBalance[]>([]);
   const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
   const [payslips, setPayslips] = useState<PayslipDetail[]>([]);
+  const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [salaryHistory, setSalaryHistory] = useState<SalaryRevision[]>([]);
+  const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
+  const [pwdForm, setPwdForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [changingPwd, setChangingPwd] = useState(false);
 
   const [yearFilter, setYearFilter] = useState('all');
   const [searchPayslip, setSearchPayslip] = useState('');
@@ -59,11 +85,14 @@ export const EmployeePortalPage: React.FC<EmployeePortalPageProps> = ({
 
   const loadSelfData = useCallback(async () => {
     try {
-      const [attRes, metaRes, lvRes, psRes] = await Promise.all([
+      const [attRes, metaRes, lvRes, psRes, payRes, salRes, notifRes] = await Promise.all([
         api.get<{ attendance: AttendanceRecord[] }>('/attendance'),
         api.get<{ leaveTypes: LeaveType[]; balances: LeaveBalance[] }>('/leaves/meta'),
         api.get<{ leaveRequests: LeaveRequest[] }>('/leaves'),
         api.get<{ payslips: PayslipDetail[] }>('/payslips'),
+        api.get<{ payments: PaymentRecord[] }>('/payments'),
+        api.get<{ salaryStructures: SalaryRevision[] }>('/salary-structures'),
+        api.get<{ notifications: NotificationRecord[] }>('/notifications?limit=15'),
       ]);
       const slipList = psRes.data.payslips || [];
       setAttendance(attRes.data.attendance || []);
@@ -71,6 +100,9 @@ export const EmployeePortalPage: React.FC<EmployeePortalPageProps> = ({
       setBalances(metaRes.data.balances || []);
       setLeaves(lvRes.data.leaveRequests || []);
       setPayslips(slipList);
+      setPayments(payRes.data.payments || []);
+      setSalaryHistory(salRes.data.salaryStructures || []);
+      setNotifications(notifRes.data.notifications || []);
       setSelectedPayslipId((prev) => {
         if (prev && slipList.some((p) => p.payslip_id === prev)) return prev;
         return slipList[0]?.payslip_id ?? null;
@@ -88,7 +120,20 @@ export const EmployeePortalPage: React.FC<EmployeePortalPageProps> = ({
   }, [user?.employeeId]);
 
   useEffect(() => {
-    loadSelfData();
+    void loadSelfData();
+  }, [loadSelfData, activeTab]);
+
+  useEffect(() => {
+    const onFocus = () => void loadSelfData();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void loadSelfData();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [loadSelfData]);
 
   const handleSelfCheckIn = async () => {
@@ -137,6 +182,29 @@ export const EmployeePortalPage: React.FC<EmployeePortalPageProps> = ({
       await loadSelfData();
     } catch (err) {
       setError(extractErrorMessage(err));
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setNotice('');
+    if (pwdForm.newPassword !== pwdForm.confirmPassword) {
+      setError('New password and confirmation do not match.');
+      return;
+    }
+    setChangingPwd(true);
+    try {
+      await api.put('/auth/change-password', {
+        currentPassword: pwdForm.currentPassword,
+        newPassword: pwdForm.newPassword,
+      });
+      setPwdForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      setNotice('Password updated successfully.');
+    } catch (err) {
+      setError(extractErrorMessage(err, 'Unable to update password'));
+    } finally {
+      setChangingPwd(false);
     }
   };
 
@@ -189,6 +257,46 @@ export const EmployeePortalPage: React.FC<EmployeePortalPageProps> = ({
       {notice && (
         <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-2.5 text-xs font-semibold text-[#047857]">
           {notice}
+        </div>
+      )}
+
+      {activeTab === 'dashboard' && notifications.length > 0 && (
+        <div className="surface-card rounded-2xl p-4">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="font-display text-xs font-bold uppercase tracking-wider text-[#0F172A]">
+              Recent Updates from Administration
+            </h2>
+            <span className="text-[11px] font-semibold text-[#047857]">
+              {notifications.filter((n) => Number(n.is_read) === 0).length} unread
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {notifications.slice(0, 3).map((n) => {
+              const targetMap: Record<string, string> = {
+                leave: 'leaves',
+                attendance: 'attendance',
+                salary: 'salary',
+                payslip: 'payslips',
+                payment: 'payments',
+                profile: 'profile',
+              };
+              return (
+                <button
+                  key={n.id}
+                  type="button"
+                  onClick={() => onNavigateTab?.(targetMap[n.category] || 'dashboard')}
+                  className={`rounded-xl border p-3 text-left text-xs transition-colors hover:border-[#A7F3D0] hover:bg-[#ECFDF5]/60 ${
+                    Number(n.is_read) === 0
+                      ? 'border-[#A7F3D0] bg-[#ECFDF5]/40'
+                      : 'border-[#E2E8F0] bg-[#F8FAFC]'
+                  }`}
+                >
+                  <div className="font-semibold text-[#0F172A]">{n.title}</div>
+                  <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-600">{n.message}</p>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -711,16 +819,18 @@ export const EmployeePortalPage: React.FC<EmployeePortalPageProps> = ({
                 <thead>
                   <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-medium text-slate-600">
                     <th className="px-5 py-2.5">Type</th>
-                    <th className="px-4 py-2.5">Dates</th>
-                    <th className="px-4 py-2.5 text-right">Days</th>
-                    <th className="px-4 py-2.5">Status</th>
+                    <th className="px-3 py-2.5">Dates</th>
+                    <th className="px-3 py-2.5 text-right">Days</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5">Reviewer &amp; Date</th>
+                    <th className="px-3 py-2.5">Remarks</th>
                     <th className="px-5 py-2.5 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2E8F0]">
                   {leaves.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-5 py-6 text-center text-xs text-slate-500">
+                      <td colSpan={7} className="px-5 py-6 text-center text-xs text-slate-500">
                         No leave applications submitted yet.
                       </td>
                     </tr>
@@ -730,14 +840,31 @@ export const EmployeePortalPage: React.FC<EmployeePortalPageProps> = ({
                         <td className="px-5 py-2.5 text-xs font-medium text-[#0F172A]">
                           {lv.leave_type_name}
                         </td>
-                        <td className="font-mono px-4 py-2.5 text-xs text-slate-600">
+                        <td className="font-mono px-3 py-2.5 text-xs text-slate-600">
                           {lv.start_date} → {lv.end_date}
                         </td>
-                        <td className="font-mono px-4 py-2.5 text-right text-xs text-slate-800">
+                        <td className="font-mono px-3 py-2.5 text-right text-xs text-slate-800">
                           {lv.total_days}
                         </td>
-                        <td className="px-4 py-2.5">
+                        <td className="px-3 py-2.5">
                           <StatusBadge status={lv.status} />
+                        </td>
+                        <td className="px-3 py-2.5 text-[11px] text-slate-600">
+                          {lv.reviewed_at ? (
+                            <>
+                              <div className="font-medium text-[#0F172A]">
+                                {lv.reviewed_by_name || lv.reviewed_by_email || 'Admin'}
+                              </div>
+                              <div className="font-mono text-[10px] text-slate-500">
+                                {lv.reviewed_at.slice(0, 10)}
+                              </div>
+                            </>
+                          ) : (
+                            <span className="text-slate-400">Pending</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-[11px] text-slate-600">
+                          {lv.review_remarks || '—'}
                         </td>
                         <td className="px-5 py-2.5 text-right">
                           {lv.status === 'pending' && (
@@ -819,6 +946,342 @@ export const EmployeePortalPage: React.FC<EmployeePortalPageProps> = ({
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'salary' && profile && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="surface-card rounded-2xl p-5">
+              <div className="text-xs font-medium text-slate-500">{t('basicSalary')}</div>
+              <div className="font-mono mt-1.5 text-2xl font-bold text-[#0F172A]">
+                {formatMoney(profile.basic_salary)}
+              </div>
+              <div className="mt-1 text-xs text-slate-500">Monthly contractual base</div>
+            </div>
+            <div className="surface-card rounded-2xl p-5">
+              <div className="text-xs font-medium text-slate-500">Monthly Allowances</div>
+              <div className="font-mono mt-1.5 text-2xl font-bold text-[#0F172A]">
+                {formatMoney(
+                  Number(profile.housing_allowance || 0) +
+                    Number(profile.transport_allowance || 0) +
+                    Number(profile.medical_allowance || 0) +
+                    Number(profile.other_allowances || 0)
+                )}
+              </div>
+              <div className="mt-1 text-xs text-slate-500">Housing, transport &amp; medical</div>
+            </div>
+            <div className="surface-card rounded-2xl border-[#A7F3D0] bg-[#ECFDF5]/80 p-5">
+              <div className="text-xs font-semibold text-[#047857]">Gross Monthly CTC</div>
+              <div className="font-mono mt-1.5 text-2xl font-bold text-[#047857]">
+                {formatMoney(
+                  Number(profile.basic_salary || 0) +
+                    Number(profile.housing_allowance || 0) +
+                    Number(profile.transport_allowance || 0) +
+                    Number(profile.medical_allowance || 0) +
+                    Number(profile.other_allowances || 0)
+                )}
+              </div>
+              <div className="mt-1 text-xs text-slate-600">
+                Before TDS, SSF / EPF &amp; CIT
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <div className="surface-card rounded-2xl p-5">
+              <h2 className="font-display text-sm font-bold text-[#0F172A]">
+                {t('salaryStructure')}
+              </h2>
+              <dl className="mt-4 divide-y divide-[#E2E8F0] text-xs">
+                {[
+                  ['Basic Salary', profile.basic_salary],
+                  ['Housing Allowance', profile.housing_allowance],
+                  ['Transport Allowance', profile.transport_allowance],
+                  ['Medical Allowance', profile.medical_allowance],
+                  ['Other Allowances', profile.other_allowances],
+                ].map(([label, amount]) => (
+                  <div key={String(label)} className="flex items-center justify-between py-2.5">
+                    <dt className="text-slate-600">{label}</dt>
+                    <dd className="font-mono font-semibold text-[#0F172A]">
+                      {formatMoney(Number(amount || 0))}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+
+            <div className="surface-card rounded-2xl p-5">
+              <h2 className="font-display text-sm font-bold text-[#0F172A]">
+                {t('statutoryDetails')}
+              </h2>
+              <dl className="mt-4 divide-y divide-[#E2E8F0] text-xs">
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-slate-600">PAN Number</dt>
+                  <dd className="font-mono font-semibold text-[#0F172A]">
+                    {profile.pan_number || profile.tax_id_number || '—'}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-slate-600">Tax Marital Status</dt>
+                  <dd className="font-semibold capitalize text-[#0F172A]">
+                    {profile.marital_status || 'single'}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-slate-600">SSF Enrolled</dt>
+                  <dd className="font-semibold text-[#047857]">
+                    {Number(profile.enroll_ssf) === 1
+                      ? `Yes${profile.ssf_number ? ` · ${profile.ssf_number}` : ''}`
+                      : 'No'}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-slate-600">EPF Enrolled</dt>
+                  <dd className="font-semibold text-[#0F172A]">
+                    {Number(profile.enroll_epf) === 1
+                      ? `Yes${profile.epf_number ? ` · ${profile.epf_number}` : ''}`
+                      : 'No'}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-slate-600">Monthly CIT Contribution</dt>
+                  <dd className="font-mono font-semibold text-[#0F172A]">
+                    {formatMoney(Number(profile.cit_monthly_amount || 0))}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+
+          <div className="surface-card overflow-hidden rounded-2xl">
+            <div className="border-b border-[#E2E8F0] px-5 py-3.5">
+              <h2 className="font-display text-sm font-bold text-[#0F172A]">
+                Salary Revision History
+              </h2>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-slate-600">
+                    <th className="px-5 py-2.5">Effective Date</th>
+                    <th className="px-4 py-2.5 text-right">Basic (Prev → New)</th>
+                    <th className="px-4 py-2.5 text-right">Allowances</th>
+                    <th className="px-4 py-2.5">Updated By</th>
+                    <th className="px-4 py-2.5">Remarks</th>
+                    <th className="px-5 py-2.5 text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E2E8F0]">
+                  {salaryHistory.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-5 py-6 text-center text-slate-500">
+                        No salary revision history recorded.
+                      </td>
+                    </tr>
+                  ) : (
+                    salaryHistory.map((rev) => (
+                      <tr key={rev.id} className="hover:bg-[#ECFDF5]/40">
+                        <td className="font-mono px-5 py-2.5 text-[#0F172A]">
+                          {rev.effective_from}
+                        </td>
+                        <td className="font-mono px-4 py-2.5 text-right font-semibold text-[#0F172A]">
+                          {rev.previous_basic_salary !== null &&
+                          rev.previous_basic_salary !== undefined ? (
+                            <span>
+                              <span className="font-normal text-slate-400">
+                                {formatMoney(rev.previous_basic_salary)}
+                              </span>{' '}
+                              → {formatMoney(rev.basic_salary)}
+                            </span>
+                          ) : (
+                            formatMoney(rev.basic_salary)
+                          )}
+                        </td>
+                        <td className="font-mono px-4 py-2.5 text-right text-slate-600">
+                          {formatMoney(
+                            Number(rev.housing_allowance || 0) +
+                              Number(rev.transport_allowance || 0) +
+                              Number(rev.medical_allowance || 0) +
+                              Number(rev.other_allowances || 0)
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5 text-slate-600">
+                          {rev.updated_by_name || rev.updated_by_email || 'Initial Setup'}
+                        </td>
+                        <td className="px-4 py-2.5 text-slate-600">
+                          {rev.change_remarks || '—'}
+                        </td>
+                        <td className="px-5 py-2.5 text-right">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                              Number(rev.is_current) === 1
+                                ? 'bg-[#ECFDF5] text-[#047857]'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {Number(rev.is_current) === 1 ? 'Current' : 'Previous'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'payments' && (
+        <div className="surface-card overflow-hidden rounded-2xl">
+          <div className="border-b border-[#E2E8F0] px-5 py-4">
+            <h2 className="font-display text-sm font-bold text-[#0F172A]">
+              {t('navPaymentHistory')}
+            </h2>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] font-medium text-slate-600">
+                  <th className="px-5 py-2.5">Payment Date</th>
+                  <th className="px-4 py-2.5">Period</th>
+                  <th className="px-4 py-2.5">Reference</th>
+                  <th className="px-4 py-2.5">Method</th>
+                  <th className="px-4 py-2.5 text-right">Amount Paid</th>
+                  <th className="px-5 py-2.5 text-right">Payslip</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E2E8F0]">
+                {payments.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-5 py-8 text-center text-slate-500">
+                      {t('noPaymentsYet')}
+                    </td>
+                  </tr>
+                ) : (
+                  payments.map((pay) => (
+                    <tr key={pay.id} className="hover:bg-[#ECFDF5]/40">
+                      <td className="font-mono px-5 py-2.5 text-[#0F172A]">{pay.payment_date}</td>
+                      <td className="font-mono px-4 py-2.5 text-slate-600">
+                        {String(pay.pay_month).padStart(2, '0')}/{pay.pay_year}
+                      </td>
+                      <td className="font-mono px-4 py-2.5 text-slate-700">
+                        {pay.transaction_reference}
+                      </td>
+                      <td className="px-4 py-2.5 capitalize text-slate-600">
+                        {pay.payment_method.replace(/_/g, ' ')}
+                      </td>
+                      <td className="font-mono px-4 py-2.5 text-right font-bold text-[#047857]">
+                        {formatMoney(pay.amount_paid)}
+                      </td>
+                      <td className="px-5 py-2.5 text-right">
+                        {pay.payslip_id ? (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewPayslipId(pay.payslip_id || null)}
+                            className="font-semibold text-[#047857] hover:underline"
+                          >
+                            {pay.payslip_number || 'View PDF'}
+                          </button>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'settings' && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <form onSubmit={handleChangePassword} className="surface-card space-y-3.5 rounded-2xl p-6">
+            <h2 className="font-display text-sm font-bold text-[#0F172A]">
+              {t('changePassword')}
+            </h2>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">
+                {t('currentPassword')}
+              </label>
+              <input
+                type="password"
+                required
+                value={pwdForm.currentPassword}
+                onChange={(e) => setPwdForm({ ...pwdForm, currentPassword: e.target.value })}
+                className="input-modern w-full rounded-xl px-3.5 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">
+                {t('newPassword')}
+              </label>
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={pwdForm.newPassword}
+                onChange={(e) => setPwdForm({ ...pwdForm, newPassword: e.target.value })}
+                className="input-modern w-full rounded-xl px-3.5 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">
+                {t('confirmPassword')}
+              </label>
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={pwdForm.confirmPassword}
+                onChange={(e) => setPwdForm({ ...pwdForm, confirmPassword: e.target.value })}
+                className="input-modern w-full rounded-xl px-3.5 py-2 text-xs"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={changingPwd}
+              className="rounded-xl bg-[#10B981] px-4 py-2 text-xs font-semibold text-white hover:bg-[#059669] disabled:opacity-50"
+            >
+              {changingPwd ? 'Updating...' : t('updatePassword')}
+            </button>
+          </form>
+
+          <div className="surface-card space-y-4 rounded-2xl p-6">
+            <h2 className="font-display text-sm font-bold text-[#0F172A]">
+              Preferences
+            </h2>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">
+                {t('languageLabel')}
+              </label>
+              <select
+                value={language}
+                onChange={(e) => setLanguage(e.target.value as 'en' | 'ne')}
+                className="input-modern w-full rounded-xl px-3.5 py-2 text-xs"
+              >
+                <option value="en">English</option>
+                <option value="ne">नेपाली (Nepali)</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">
+                {t('dateFormatLabel')}
+              </label>
+              <select
+                value={dateFormat}
+                onChange={(e) => setDateFormat(e.target.value as 'BS' | 'AD' | 'BOTH')}
+                className="input-modern w-full rounded-xl px-3.5 py-2 text-xs"
+              >
+                <option value="BOTH">BS + AD (Both)</option>
+                <option value="BS">Bikram Sambat (BS)</option>
+                <option value="AD">Gregorian (AD)</option>
+              </select>
+            </div>
           </div>
         </div>
       )}
