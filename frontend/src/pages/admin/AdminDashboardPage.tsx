@@ -560,58 +560,58 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onSelect
       )}
 
       {/* Row 1: 4 Organized Summary Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="surface-card flex items-start gap-3.5 rounded-2xl p-4 sm:p-5">
+      <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2 2xl:grid-cols-4">
+        <div className="surface-card flex h-full min-w-0 items-start gap-3.5 rounded-2xl p-4 sm:p-5 2xl:p-4">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] text-[#10B981]">
             <Users className="h-5 w-5" />
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-xs font-medium text-slate-500">Total Employees</div>
-            <div className="font-mono mt-1 text-2xl font-bold text-[#0F172A]">
+            <div className="font-mono mt-1 text-xl font-bold leading-tight text-[#0F172A] xl:text-2xl 2xl:text-xl">
               {kpiMetrics.totalEmployees}
             </div>
-            <div className="mt-1 text-xs font-medium text-[#047857]">
+            <div className="mt-1 break-words text-xs font-medium leading-snug text-[#047857]">
               {kpiMetrics.activeEmployees} active · {kpiMetrics.presentToday} present ·{' '}
               {kpiMetrics.onLeaveToday} leave
             </div>
           </div>
         </div>
 
-        <div className="surface-card flex items-start gap-3.5 rounded-2xl p-4 sm:p-5">
+        <div className="surface-card flex h-full min-w-0 items-start gap-3.5 rounded-2xl p-4 sm:p-5 2xl:p-4">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] text-[#10B981]">
             <Coins className="h-5 w-5" />
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-xs font-medium text-slate-500">Monthly Payroll</div>
-            <div className="font-mono mt-1 truncate text-xl font-bold text-[#047857] sm:text-2xl">
+            <div className="font-mono mt-1 break-words text-lg font-bold leading-tight text-[#047857] sm:text-xl xl:text-2xl 2xl:text-lg">
               {formatMoney(kpiMetrics.monthlyTotal)}
             </div>
-            <div className="mt-1 flex items-center gap-1 text-xs text-slate-500">
+            <div className="mt-1 flex items-start gap-1 text-xs leading-snug text-slate-500">
               {kpiMetrics.pendingAmount > 0 ? (
-                <span className="inline-flex items-center gap-1 font-medium text-amber-700">
-                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                  {formatMoney(kpiMetrics.pendingAmount)} pending
+                <span className="inline-flex items-start gap-1 break-words font-medium text-amber-700">
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{formatMoney(kpiMetrics.pendingAmount)} pending</span>
                 </span>
               ) : (
-                <span className="truncate">{kpiMetrics.periodLabel}</span>
+                <span className="break-words">{kpiMetrics.periodLabel}</span>
               )}
             </div>
           </div>
         </div>
 
-        <div className="surface-card flex items-start gap-3.5 rounded-2xl p-4 sm:p-5">
+        <div className="surface-card flex h-full min-w-0 items-start gap-3.5 rounded-2xl p-4 sm:p-5 2xl:p-4">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] text-[#10B981]">
             <ShieldCheck className="h-5 w-5" />
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-xs font-medium text-slate-500">SSF Enrollment (31%)</div>
-            <div className="font-mono mt-1 text-2xl font-bold text-[#0F172A]">
+            <div className="font-mono mt-1 text-xl font-bold leading-tight text-[#0F172A] xl:text-2xl 2xl:text-xl">
               {kpiMetrics.ssfEnrolledCount}
               <span className="ml-1 text-xs font-medium text-slate-500">
                 / {kpiMetrics.activeEmployees}
               </span>
             </div>
-            <div className="mt-1 truncate text-xs text-slate-500">
+            <div className="mt-1 break-words text-xs leading-snug text-slate-500">
               {kpiMetrics.latestSsfLiability > 0
                 ? `${formatMoney(kpiMetrics.latestSsfLiability)} latest period`
                 : `${data?.settings?.ssf_employee_percent ?? 11}% staff + ${
@@ -621,16 +621,16 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onSelect
           </div>
         </div>
 
-        <div className="surface-card flex items-start gap-3.5 rounded-2xl p-4 sm:p-5">
+        <div className="surface-card flex h-full min-w-0 items-start gap-3.5 rounded-2xl p-4 sm:p-5 2xl:p-4">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] text-[#10B981]">
             <Landmark className="h-5 w-5" />
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-xs font-medium text-slate-500">EPF &amp; CIT Enrollment</div>
-            <div className="font-mono mt-1 text-2xl font-bold text-[#0F172A]">
+            <div className="font-mono mt-1 text-xl font-bold leading-tight text-[#0F172A] xl:text-2xl 2xl:text-xl">
               {kpiMetrics.epfCitEnrolledCount}
             </div>
-            <div className="mt-1 truncate text-xs text-slate-500">
+            <div className="mt-1 break-words text-xs leading-snug text-slate-500">
               {kpiMetrics.epfEnrolledCount} EPF · {kpiMetrics.citEnrolledCount} CIT
               {kpiMetrics.latestEpfCitLiability > 0
                 ? ` · ${formatMoney(kpiMetrics.latestEpfCitLiability)}`
@@ -659,7 +659,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onSelect
             </div>
 
             {batches.length > 0 ? (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
                 {batches.slice(0, 4).map((batch) => {
                   const isSelected = activeBatchKey === batch.key;
                   return (
@@ -671,48 +671,52 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onSelect
                           `${batch.year}-${String(batch.month).padStart(2, '0')}`
                         );
                       }}
-                      className={`surface-card cursor-pointer rounded-2xl p-4 transition-all ${
+                      className={`surface-card flex h-full min-w-0 cursor-pointer flex-col justify-between rounded-2xl p-4 transition-all ${
                         isSelected
                           ? 'border-[#10B981] ring-2 ring-[#A7F3D0]'
                           : 'hover:border-[#A7F3D0]'
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 text-sm font-semibold text-[#0F172A]">
-                            <Calendar className="h-4 w-4 shrink-0 text-[#10B981]" />
-                            <span className="truncate">{batch.periodLabel}</span>
+                      <div className="min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start gap-1.5 text-sm font-semibold leading-snug text-[#0F172A]">
+                              <Calendar className="mt-0.5 h-4 w-4 shrink-0 text-[#10B981]" />
+                              <span className="break-words">{batch.periodLabel}</span>
+                            </div>
+                            <div className="mt-0.5 break-words text-[11px] leading-snug text-slate-500">
+                              {batch.generatedLabel}
+                            </div>
                           </div>
-                          <div className="mt-0.5 text-[11px] text-slate-500">
-                            {batch.generatedLabel}
+                          <div className="shrink-0">
+                            <StatusBadge status={batch.statusLabel.toLowerCase()} />
                           </div>
                         </div>
-                        <StatusBadge status={batch.statusLabel.toLowerCase()} />
+
+                        <div className="mt-3.5 flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-y border-[#E2E8F0] py-3 text-xs">
+                          <div className="shrink-0">
+                            <div className="text-[11px] text-slate-500">Staff</div>
+                            <div className="font-mono mt-0.5 text-[11.5px] font-semibold text-[#0F172A]">
+                              {batch.rows.length}
+                            </div>
+                          </div>
+                          <div className="shrink-0">
+                            <div className="text-[11px] text-slate-500">Gross</div>
+                            <div className="font-mono mt-0.5 whitespace-nowrap text-[11.5px] font-semibold text-[#0F172A]">
+                              {formatMoney(batch.gross)}
+                            </div>
+                          </div>
+                          <div className="shrink-0">
+                            <div className="text-[11px] text-slate-500">Net Pay</div>
+                            <div className="font-mono mt-0.5 whitespace-nowrap text-[11.5px] font-bold text-[#047857]">
+                              {formatMoney(batch.net)}
+                            </div>
+                          </div>
+                        </div>
                       </div>
 
-                      <div className="mt-3.5 grid grid-cols-3 gap-2 border-y border-[#E2E8F0] py-3 text-xs">
-                        <div>
-                          <div className="text-[11px] text-slate-500">Staff</div>
-                          <div className="font-mono mt-0.5 font-semibold text-[#0F172A]">
-                            {batch.rows.length}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-[11px] text-slate-500">Gross</div>
-                          <div className="font-mono mt-0.5 truncate font-semibold text-[#0F172A]">
-                            {formatMoney(batch.gross)}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-[11px] text-slate-500">Net Pay</div>
-                          <div className="font-mono mt-0.5 truncate font-bold text-[#047857]">
-                            {formatMoney(batch.net)}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="mt-3 flex items-center justify-between gap-2">
-                        <span className="text-[11px] text-slate-500">
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] leading-snug text-slate-500">
                           Click card to inspect in calculator
                         </span>
                         <button
@@ -724,7 +728,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onSelect
                           className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 text-xs font-semibold text-[#047857] transition-colors hover:bg-[#A7F3D0]/50"
                         >
                           View Details
-                          <ChevronRight className="h-3.5 w-3.5" />
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0" />
                         </button>
                       </div>
                     </div>
