@@ -24,9 +24,6 @@ jobs:
           - os: ubuntu-latest
             platform: linux
             cli_flag: --linux
-          - os: macos-latest
-            platform: mac
-            cli_flag: --mac
 
     runs-on: ${{ matrix.os }}
 
@@ -105,7 +102,7 @@ jobs:
             echo "title=SalaryAll Desktop Latest Build (${GITHUB_SHA::7})" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Publish Windows, Linux & macOS installers to GitHub Releases
+      - name: Publish Windows & Linux installers to GitHub Releases
         uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
