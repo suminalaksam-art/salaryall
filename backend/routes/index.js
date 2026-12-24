@@ -18,6 +18,7 @@ import {
   getLeaveRequests,
   markAttendance,
   reviewLeave,
+  reviewOvertime,
 } from '../controllers/attendanceLeaveController.js';
 import {
   getAllEmployees,
@@ -151,6 +152,7 @@ router.get('/salary-components', verifyToken, getSalaryComponents);
 // Attendance & Leaves
 router.get('/attendance', verifyToken, getAttendance);
 router.post('/attendance', verifyToken, markAttendance);
+router.patch('/attendance/:id/overtime', verifyToken, requireRole('admin'), reviewOvertime);
 
 router.get('/leaves/meta', verifyToken, getLeaveMetadata);
 router.get('/leaves', verifyToken, getLeaveRequests);

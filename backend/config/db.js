@@ -77,12 +77,28 @@ function migrateLegacyTables(db) {
   // Payroll BS period & statutory deduction columns
   ensureColumn(db, 'payroll', 'bs_year', 'bs_year INTEGER NULL');
   ensureColumn(db, 'payroll', 'bs_month', 'bs_month INTEGER NULL');
+  ensureColumn(db, 'payroll', 'overtime_hours', 'overtime_hours DECIMAL(5, 2) NOT NULL DEFAULT 0.00');
+  ensureColumn(db, 'payroll', 'overtime_hourly_rate', 'overtime_hourly_rate DECIMAL(12, 2) NOT NULL DEFAULT 0.00');
+  ensureColumn(db, 'payroll', 'overtime_multiplier', 'overtime_multiplier DECIMAL(4, 2) NOT NULL DEFAULT 1.50');
   ensureColumn(db, 'payroll', 'ssf_employee', 'ssf_employee DECIMAL(12, 2) NOT NULL DEFAULT 0.00');
   ensureColumn(db, 'payroll', 'ssf_employer', 'ssf_employer DECIMAL(12, 2) NOT NULL DEFAULT 0.00');
   ensureColumn(db, 'payroll', 'epf_employee', 'epf_employee DECIMAL(12, 2) NOT NULL DEFAULT 0.00');
   ensureColumn(db, 'payroll', 'epf_employer', 'epf_employer DECIMAL(12, 2) NOT NULL DEFAULT 0.00');
   ensureColumn(db, 'payroll', 'cit_deduction', 'cit_deduction DECIMAL(12, 2) NOT NULL DEFAULT 0.00');
   ensureColumn(db, 'payroll', 'advance_deduction', 'advance_deduction DECIMAL(12, 2) NOT NULL DEFAULT 0.00');
+
+  // Attendance overtime approval & payroll linkage columns
+  ensureColumn(db, 'attendance', 'overtime_status', "overtime_status TEXT NOT NULL DEFAULT 'none'");
+  ensureColumn(db, 'attendance', 'overtime_approved_by', 'overtime_approved_by INTEGER NULL');
+  ensureColumn(db, 'attendance', 'overtime_approved_at', 'overtime_approved_at TEXT NULL');
+  ensureColumn(db, 'attendance', 'overtime_remarks', 'overtime_remarks TEXT NULL');
+  ensureColumn(db, 'attendance', 'overtime_payroll_id', 'overtime_payroll_id INTEGER NULL');
+  db.run(
+    "UPDATE attendance SET overtime_status = 'pending' WHERE overtime_hours > 0 AND (overtime_status IS NULL OR overtime_status = 'none');"
+  );
+  db.run(
+    'CREATE INDEX IF NOT EXISTS idx_attendance_ot_lookup ON attendance (employee_id, overtime_status, overtime_payroll_id);'
+  );
 
   // Leave request review remarks for Admin-Employee transparency
   ensureColumn(db, 'leave_requests', 'review_remarks', 'review_remarks TEXT NULL');

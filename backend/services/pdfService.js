@@ -49,10 +49,18 @@ function renderSinglePayslipPage(doc, payslipData) {
   // Earnings
   doc.fontSize(12).fillColor('#1E1B18').text('Earnings');
   doc.moveDown(0.4);
+  const otHours = Number(payslipData.overtime_hours || 0);
+  const otRate = Number(payslipData.overtime_hourly_rate || 0);
+  const otLabel =
+    otHours > 0
+      ? otRate > 0
+        ? `Overtime Pay (${otHours.toFixed(1)}h @ ${money(otRate)}/hr)`
+        : `Overtime Pay (${otHours.toFixed(1)}h)`
+      : 'Overtime Pay';
   const earningsRows = [
     ['Basic Salary', money(payslipData.basic_salary)],
     ['Allowances (Housing, Transport, Medical, Other)', money(payslipData.total_allowances)],
-    ['Overtime Pay', money(payslipData.overtime_pay)],
+    [otLabel, money(payslipData.overtime_pay)],
     ['Festival / Performance Bonuses', money(payslipData.total_bonuses)],
     ['Gross Salary', money(payslipData.gross_salary)],
   ];

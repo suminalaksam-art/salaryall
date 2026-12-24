@@ -529,15 +529,35 @@ export const EmployeePortalPage: React.FC<EmployeePortalPageProps> = ({
                         {formatMoney(selectedSlip.total_allowances)}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-slate-600">
-                      <span>Overtime &amp; Bonuses</span>
-                      <span className="font-mono font-medium text-[#0F172A]">
-                        {formatMoney(
-                          Number(selectedSlip.overtime_pay || 0) +
-                            Number(selectedSlip.total_bonuses || 0)
-                        )}
-                      </span>
-                    </div>
+                    {Number(selectedSlip.overtime_hours || 0) > 0 ? (
+                      <>
+                        <div className="flex items-center justify-between text-slate-600">
+                          <span>
+                            Overtime ({Number(selectedSlip.overtime_hours).toFixed(1)}h @{' '}
+                            {formatMoney(selectedSlip.overtime_hourly_rate || 0)}/hr)
+                          </span>
+                          <span className="font-mono font-medium text-[#0F172A]">
+                            {formatMoney(selectedSlip.overtime_pay)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-slate-600">
+                          <span>Bonuses</span>
+                          <span className="font-mono font-medium text-[#0F172A]">
+                            {formatMoney(selectedSlip.total_bonuses)}
+                          </span>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="flex items-center justify-between text-slate-600">
+                        <span>Overtime &amp; Bonuses</span>
+                        <span className="font-mono font-medium text-[#0F172A]">
+                          {formatMoney(
+                            Number(selectedSlip.overtime_pay || 0) +
+                              Number(selectedSlip.total_bonuses || 0)
+                          )}
+                        </span>
+                      </div>
+                    )}
                     <div className="flex items-center justify-between border-t border-[#E2E8F0] pt-2 font-bold text-[#0F172A]">
                       <span>Gross Salary</span>
                       <span className="font-mono">{formatMoney(selectedSlip.gross_salary)}</span>

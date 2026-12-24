@@ -128,6 +128,16 @@ export interface AttendanceRecord {
   check_out: string | null;
   status: 'present' | 'absent' | 'half_day' | 'late' | 'holiday' | 'on_leave';
   overtime_hours: number;
+  overtime_status?: 'none' | 'pending' | 'approved' | 'rejected';
+  overtime_approved_by?: number | null;
+  overtime_approved_at?: string | null;
+  overtime_approved_by_email?: string | null;
+  overtime_approved_by_name?: string | null;
+  overtime_remarks?: string | null;
+  overtime_payroll_id?: number | null;
+  overtime_payroll_status?: 'draft' | 'finalized' | 'paid' | null;
+  overtime_payroll_month?: number | null;
+  overtime_payroll_year?: number | null;
   remarks: string | null;
 }
 
@@ -196,6 +206,9 @@ export interface PayrollRecord {
   unpaid_leave_days: number;
   basic_salary: number;
   total_allowances: number;
+  overtime_hours?: number;
+  overtime_hourly_rate?: number;
+  overtime_multiplier?: number;
   overtime_pay: number;
   total_bonuses: number;
   gross_salary: number;

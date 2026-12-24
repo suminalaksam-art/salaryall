@@ -110,9 +110,16 @@ CREATE TABLE IF NOT EXISTS attendance (
   check_out TEXT NULL,
   status TEXT NOT NULL DEFAULT 'present' CHECK (status IN ('present', 'absent', 'half_day', 'late', 'holiday', 'on_leave')),
   overtime_hours DECIMAL(5, 2) NOT NULL DEFAULT 0.00,
+  overtime_status TEXT NOT NULL DEFAULT 'none' CHECK (overtime_status IN ('none', 'pending', 'approved', 'rejected')),
+  overtime_approved_by INTEGER NULL,
+  overtime_approved_at TEXT NULL,
+  overtime_remarks TEXT NULL,
+  overtime_payroll_id INTEGER NULL,
   remarks TEXT NULL,
   UNIQUE (employee_id, attendance_date),
-  FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
+  FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE,
+  FOREIGN KEY (overtime_approved_by) REFERENCES users(id) ON DELETE SET NULL,
+  FOREIGN KEY (overtime_payroll_id) REFERENCES payroll(id) ON DELETE SET NULL
 );
 
 -- 9. salary_structures
@@ -157,6 +164,9 @@ CREATE TABLE IF NOT EXISTS payroll (
   unpaid_leave_days DECIMAL(5, 2) NOT NULL DEFAULT 0.00,
   basic_salary DECIMAL(12, 2) NOT NULL,
   total_allowances DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+  overtime_hours DECIMAL(5, 2) NOT NULL DEFAULT 0.00,
+  overtime_hourly_rate DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+  overtime_multiplier DECIMAL(4, 2) NOT NULL DEFAULT 1.50,
   overtime_pay DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
   total_bonuses DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
   gross_salary DECIMAL(12, 2) NOT NULL,

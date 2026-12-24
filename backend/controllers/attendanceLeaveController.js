@@ -8,9 +8,11 @@ import {
   listLeaveBalances,
   listLeaveRequests,
   listLeaveTypes,
+  reviewAttendanceOvertime,
   reviewLeaveRequest,
   upsertAttendance,
 } from '../models/attendanceLeaveModel.js';
+import { recalculateDraftPayrollRow } from '../models/payrollModel.js';
 import { logAudit } from '../services/auditService.js';
 import { createNotification } from '../services/notificationService.js';
 import { findUserByEmployeeId } from '../models/authModel.js';
@@ -22,6 +24,11 @@ const attendanceSchema = z.object({
   checkOut: z.string().optional(),
   status: z.enum(['present', 'absent', 'half_day', 'late', 'holiday', 'on_leave']).default('present'),
   overtimeHours: z.coerce.number().min(0).max(16).default(0),
+  remarks: z.string().max(255).optional(),
+});
+
+const overtimeReviewSchema = z.object({
+  status: z.enum(['approved', 'rejected']),
   remarks: z.string().max(255).optional(),
 });
 
@@ -72,26 +79,43 @@ export async function markAttendance(req, res, next) {
       throw new HttpError(403, 'Cannot mark attendance for another employee');
     }
 
-    await upsertAttendance({
-      employeeId: targetEmployeeId,
-      attendanceDate: parsed.data.attendanceDate,
-      checkIn: parsed.data.checkIn,
-      checkOut: parsed.data.checkOut,
-      status: parsed.data.status,
-      overtimeHours: req.user.role === 'admin' ? parsed.data.overtimeHours : 0,
-      remarks: parsed.data.remarks,
-    });
+    const otHours = req.user.role === 'admin' ? parsed.data.overtimeHours : 0;
 
-    await logAudit({
-      userId: req.user.userId,
-      action: 'ATTENDANCE_RECORDED',
-      entityName: 'attendance',
-      entityId: targetEmployeeId,
-      details: {
-        date: parsed.data.attendanceDate,
+    const result = await withTransaction(async (tx) => {
+      const saved = await upsertAttendance({
+        tx,
+        employeeId: targetEmployeeId,
+        attendanceDate: parsed.data.attendanceDate,
+        checkIn: parsed.data.checkIn,
+        checkOut: parsed.data.checkOut,
         status: parsed.data.status,
-        overtimeHours: req.user.role === 'admin' ? parsed.data.overtimeHours : 0,
-      },
+        overtimeHours: otHours,
+        remarks: parsed.data.remarks,
+      });
+
+      let draftRecalculated = null;
+      if (saved.previousDraftPayrollId) {
+        draftRecalculated = recalculateDraftPayrollRow({
+          tx,
+          payrollId: saved.previousDraftPayrollId,
+        });
+      }
+
+      await logAudit({
+        userId: req.user.userId,
+        action: 'ATTENDANCE_RECORDED',
+        entityName: 'attendance',
+        entityId: targetEmployeeId,
+        details: {
+          date: parsed.data.attendanceDate,
+          status: parsed.data.status,
+          overtimeHours: otHours,
+          draftRecalculated: Boolean(draftRecalculated),
+        },
+        tx,
+      });
+
+      return { ...saved, draftRecalculated };
     });
 
     if (req.user.role === 'admin') {
@@ -100,7 +124,7 @@ export async function markAttendance(req, res, next) {
         createNotification({
           userId: targetUser.id,
           title: 'Attendance Updated',
-          message: `Your attendance for ${parsed.data.attendanceDate} was recorded as ${parsed.data.status.replace(/_/g, ' ')}.`,
+          message: `Your attendance for ${parsed.data.attendanceDate} was recorded as ${parsed.data.status.replace(/_/g, ' ')}${otHours > 0 ? ` with ${otHours.toFixed(1)}h overtime (pending approval)` : ''}.`,
           category: 'attendance',
           entityType: 'attendance',
           entityId: targetEmployeeId,
@@ -109,7 +133,116 @@ export async function markAttendance(req, res, next) {
       }
     }
 
-    res.status(201).json({ message: 'Attendance recorded' });
+    res.status(201).json({
+      id: result.id,
+      message: result.draftRecalculated
+        ? 'Attendance updated. Overtime status reset to pending and linked draft payroll recalculated.'
+        : otHours > 0 && result.overtimeChanged
+          ? 'Attendance & overtime hours recorded (pending admin approval before payroll).'
+          : 'Attendance recorded',
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function reviewOvertime(req, res, next) {
+  try {
+    const attendanceId = Number(req.params.id);
+    if (!Number.isInteger(attendanceId) || attendanceId <= 0) {
+      throw new HttpError(400, 'Invalid attendance record ID');
+    }
+    const parsed = overtimeReviewSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new HttpError(400, parsed.error.issues[0]?.message || 'Invalid overtime review payload');
+    }
+
+    const outcome = await withTransaction(async (tx) => {
+      const row = reviewAttendanceOvertime({
+        tx,
+        attendanceId,
+        status: parsed.data.status,
+        reviewerUserId: req.user.userId,
+        remarks: parsed.data.remarks,
+      });
+      if (!row) throw new HttpError(404, 'Attendance record not found');
+
+      // Parse YYYY-MM-DD safely without timezone drift
+      const [yrStr, moStr] = String(row.attendance_date || '').split('-');
+      const payYear = Number(yrStr);
+      const payMonth = Number(moStr);
+      const periodPayroll =
+        payYear && payMonth
+          ? tx.queryOne(
+              'SELECT id, status FROM payroll WHERE employee_id = ? AND pay_month = ? AND pay_year = ?',
+              [row.employee_id, payMonth, payYear]
+            )
+          : null;
+
+      let recalculated = null;
+      if (periodPayroll && periodPayroll.status === 'draft') {
+        recalculated = recalculateDraftPayrollRow({
+          tx,
+          payrollId: periodPayroll.id,
+        });
+      }
+
+      await logAudit({
+        userId: req.user.userId,
+        action: parsed.data.status === 'approved' ? 'OVERTIME_APPROVED' : 'OVERTIME_REJECTED',
+        entityName: 'attendance',
+        entityId: attendanceId,
+        details: {
+          employeeId: row.employee_id,
+          attendanceDate: row.attendance_date,
+          overtimeHours: Number(row.overtime_hours || 0),
+          remarks: row.overtime_remarks,
+          payrollSyncedId: recalculated?.payrollId || null,
+          payrollStatus: periodPayroll?.status || null,
+        },
+        tx,
+      });
+
+      if (row.employee_user_id) {
+        createNotification({
+          userId: row.employee_user_id,
+          title: parsed.data.status === 'approved' ? 'Overtime Approved' : 'Overtime Rejected',
+          message: `Your ${Number(row.overtime_hours).toFixed(1)}h overtime on ${row.attendance_date} was ${parsed.data.status}.${row.overtime_remarks ? ` Remarks: ${row.overtime_remarks}` : ''}`,
+          category: 'attendance',
+          entityType: 'attendance',
+          entityId: attendanceId,
+          createdBy: req.user.userId,
+          tx,
+        });
+      }
+
+      return {
+        attendance: row,
+        payrollSynced: Boolean(recalculated),
+        recalculated,
+        periodPayrollStatus: periodPayroll?.status || null,
+      };
+    });
+
+    let message = `Overtime ${parsed.data.status}.`;
+    if (outcome.payrollSynced) {
+      message = `Overtime ${parsed.data.status} and draft payroll automatically updated (OT Pay: NPR ${Number(
+        outcome.recalculated.overtimePay || 0
+      ).toFixed(2)}).`;
+    } else if (
+      outcome.periodPayrollStatus &&
+      outcome.periodPayrollStatus !== 'draft' &&
+      parsed.data.status === 'approved'
+    ) {
+      message = `Overtime approved, but payroll for this period is already ${outcome.periodPayrollStatus} and was not modified.`;
+    }
+
+    res.json({
+      attendance: outcome.attendance,
+      payrollSynced: outcome.payrollSynced,
+      recalculated: outcome.recalculated,
+      message,
+    });
   } catch (err) {
     next(err);
   }

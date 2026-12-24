@@ -101,8 +101,11 @@ export function computePayrollBreakdown({
       Number(structure.other_allowances || 0)
   );
 
+  const safeOvertimeHours = roundMoney(Math.max(0, Number(overtimeHours || 0)));
   const hourlyRate = basicSalary / (safeWorkingDays * 8);
-  const overtimePay = roundMoney(Number(overtimeHours || 0) * hourlyRate * otMultiplier);
+  const overtimeBaseHourlyRate = roundMoney(hourlyRate);
+  const overtimeHourlyRate = roundMoney(hourlyRate * otMultiplier);
+  const overtimePay = roundMoney(safeOvertimeHours * hourlyRate * otMultiplier);
 
   const dashainMultiplier = Number(settings.dashain_bonus_multiplier ?? 1);
   const dashainBonus = includeDashainBonus ? roundMoney(basicSalary * dashainMultiplier) : 0;
@@ -165,6 +168,10 @@ export function computePayrollBreakdown({
     unpaidLeaveDays: roundMoney(unpaidLeaveDays),
     basicSalary,
     totalAllowances,
+    overtimeHours: safeOvertimeHours,
+    overtimeMultiplier: otMultiplier,
+    overtimeBaseHourlyRate,
+    overtimeHourlyRate,
     overtimePay,
     totalBonuses,
     dashainBonus,

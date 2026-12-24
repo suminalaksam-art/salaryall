@@ -50,12 +50,23 @@ export const AdminAttendanceLeavesPage: React.FC = () => {
     e.preventDefault();
     setError('');
     try {
-      await api.post('/attendance', {
+      const res = await api.post<{ message?: string }>('/attendance', {
         ...attForm,
         employeeId: Number(attForm.employeeId),
         overtimeHours: Number(attForm.overtimeHours),
       });
-      setNotice('Attendance & Overtime hours recorded.');
+      setNotice(res.data?.message || 'Attendance & Overtime hours recorded.');
+      await loadData();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    }
+  };
+
+  const handleReviewOvertime = async (id: number, status: 'approved' | 'rejected') => {
+    setError('');
+    try {
+      const res = await api.patch<{ message?: string }>(`/attendance/${id}/overtime`, { status });
+      setNotice(res.data?.message || `Overtime ${status}.`);
       await loadData();
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -81,10 +92,22 @@ export const AdminAttendanceLeavesPage: React.FC = () => {
 
   const otSummary = useMemo(() => {
     const totalOt = attendance.reduce((s, a) => s + Number(a.overtime_hours || 0), 0);
+    const approvedOt = attendance
+      .filter((a) => Number(a.overtime_hours || 0) > 0 && a.overtime_status === 'approved')
+      .reduce((s, a) => s + Number(a.overtime_hours || 0), 0);
+    const pendingOt = attendance
+      .filter(
+        (a) =>
+          Number(a.overtime_hours || 0) > 0 &&
+          (!a.overtime_status || a.overtime_status === 'pending' || a.overtime_status === 'none')
+      )
+      .reduce((s, a) => s + Number(a.overtime_hours || 0), 0);
     const unpaidApproved = leaves.filter((l) => l.status === 'approved' && !l.is_paid);
     const totalLopDays = unpaidApproved.reduce((s, l) => s + Number(l.total_days || 0), 0);
     return {
       totalOt,
+      approvedOt,
+      pendingOt,
       pendingLeaves: leaves.filter((l) => l.status === 'pending').length,
       totalLopDays,
     };
@@ -113,6 +136,11 @@ export const AdminAttendanceLeavesPage: React.FC = () => {
           <div className="font-mono mt-1 text-xl font-bold text-[#047857]">
             {otSummary.totalOt.toFixed(1)}h
           </div>
+          {otSummary.totalOt > 0 && (
+            <div className="mt-0.5 text-[11px] text-slate-500">
+              {otSummary.approvedOt.toFixed(1)}h approved · {otSummary.pendingOt.toFixed(1)}h pending
+            </div>
+          )}
         </div>
         <div className="surface-card rounded-2xl px-4 py-3.5">
           <div className="text-[11px] font-medium text-slate-500">Pending Leave Approvals</div>
@@ -368,36 +396,90 @@ export const AdminAttendanceLeavesPage: React.FC = () => {
                     <th className="px-4 py-2.5">Employee</th>
                     <th className="px-4 py-2.5">Check In / Out</th>
                     <th className="px-4 py-2.5 text-right">Overtime</th>
+                    <th className="px-4 py-2.5">OT Approval</th>
                     <th className="px-4 py-2.5">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2E8F0]">
                   {attendance.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-4 py-6 text-center text-slate-500">
+                      <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
                         No attendance entries recorded yet.
                       </td>
                     </tr>
                   ) : (
-                    attendance.slice(0, 15).map((a) => (
-                      <tr key={a.id} className="hover:bg-[#ECFDF5]/40">
-                        <td className="font-mono px-4 py-2 text-slate-600">
-                          {a.attendance_date}
-                        </td>
-                        <td className="px-4 py-2 font-semibold text-[#0F172A]">
-                          {a.first_name} {a.last_name}
-                        </td>
-                        <td className="font-mono px-4 py-2 text-slate-600">
-                          {a.check_in || '--'} – {a.check_out || '--'}
-                        </td>
-                        <td className="font-mono px-4 py-2 text-right font-semibold text-[#047857]">
-                          {Number(a.overtime_hours).toFixed(1)}h
-                        </td>
-                        <td className="px-4 py-2">
-                          <StatusBadge status={a.status} />
-                        </td>
-                      </tr>
-                    ))
+                    attendance.slice(0, 15).map((a) => {
+                      const otHours = Number(a.overtime_hours || 0);
+                      const otStatus =
+                        otHours > 0
+                          ? !a.overtime_status || a.overtime_status === 'none'
+                            ? 'pending'
+                            : a.overtime_status
+                          : 'none';
+                      const isLocked =
+                        Boolean(a.overtime_payroll_id) &&
+                        Boolean(a.overtime_payroll_status) &&
+                        a.overtime_payroll_status !== 'draft';
+                      return (
+                        <tr key={a.id} className="hover:bg-[#ECFDF5]/40">
+                          <td className="font-mono px-4 py-2 text-slate-600">
+                            {a.attendance_date}
+                          </td>
+                          <td className="px-4 py-2 font-semibold text-[#0F172A]">
+                            {a.first_name} {a.last_name}
+                          </td>
+                          <td className="font-mono px-4 py-2 text-slate-600">
+                            {a.check_in || '--'} – {a.check_out || '--'}
+                          </td>
+                          <td className="font-mono px-4 py-2 text-right font-semibold text-[#047857]">
+                            {otHours.toFixed(1)}h
+                          </td>
+                          <td className="px-4 py-2">
+                            {otHours <= 0 ? (
+                              <span className="text-[11px] text-slate-400">—</span>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <StatusBadge status={otStatus} />
+                                {isLocked ? (
+                                  <span className="text-[10px] font-medium text-slate-500 capitalize">
+                                    Locked ({a.overtime_payroll_status})
+                                  </span>
+                                ) : (
+                                  <>
+                                    {otStatus !== 'approved' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleReviewOvertime(a.id, 'approved')}
+                                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-[#10B981] px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-[#059669]"
+                                      >
+                                        <Check className="h-3 w-3" />
+                                        Approve
+                                      </button>
+                                    )}
+                                    {otStatus !== 'rejected' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleReviewOvertime(a.id, 'rejected')}
+                                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-red-300 px-2 py-0.5 text-[11px] font-medium text-red-700 hover:bg-red-50"
+                                      >
+                                        <X className="h-3 w-3" />
+                                        Reject
+                                      </button>
+                                    )}
+                                    {a.overtime_payroll_id && a.overtime_payroll_status === 'draft' && (
+                                      <span className="text-[10px] text-[#047857]">In Draft</span>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-2">
+                            <StatusBadge status={a.status} />
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>

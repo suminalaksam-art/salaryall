@@ -147,8 +147,16 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payslipId, onClose }
                         {formatMoney(payslip.total_allowances)}
                       </dd>
                     </div>
-                    <div className="flex justify-between">
-                      <dt className="text-slate-600">Overtime Pay</dt>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-slate-600">
+                        <span>Overtime Pay</span>
+                        {Number(payslip.overtime_hours || 0) > 0 && (
+                          <span className="block font-mono text-[11px] text-slate-500">
+                            {Number(payslip.overtime_hours).toFixed(1)}h @{' '}
+                            {formatMoney(payslip.overtime_hourly_rate || 0)}/hr
+                          </span>
+                        )}
+                      </dt>
                       <dd className="font-mono font-medium text-[#0F172A]">
                         {formatMoney(payslip.overtime_pay)}
                       </dd>

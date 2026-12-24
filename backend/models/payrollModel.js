@@ -140,13 +140,15 @@ function calculateEmployeePayrollsForPeriod({
 
   const items = [];
   for (const emp of activeEmployees) {
-    if (skipExisting) {
-      const existing = queryOneFn(
-        'SELECT id FROM payroll WHERE employee_id = ? AND pay_month = ? AND pay_year = ?',
-        [emp.employee_id, month, year]
-      );
-      if (existing) continue;
+    const existing = queryOneFn(
+      'SELECT id, status FROM payroll WHERE employee_id = ? AND pay_month = ? AND pay_year = ?',
+      [emp.employee_id, month, year]
+    );
+    if (skipExisting && existing && existing.status !== 'draft') {
+      continue;
     }
+
+    const existingDraftId = existing?.status === 'draft' ? existing.id : null;
 
     const unpaidRow = queryOneFn(
       `SELECT COALESCE(SUM(lr.total_days), 0) AS unpaid_days
@@ -158,32 +160,49 @@ function calculateEmployeePayrollsForPeriod({
       [emp.employee_id, month, year]
     );
 
-    const otRow = queryOneFn(
-      `SELECT COALESCE(SUM(overtime_hours), 0) AS ot_hours
-       FROM attendance
-       WHERE employee_id = ?
-         AND CAST(strftime('%m', attendance_date) AS INTEGER) = ?
-         AND CAST(strftime('%Y', attendance_date) AS INTEGER) = ?`,
-      [emp.employee_id, month, year]
-    );
+    const otRow = fetchApprovedOvertimeSummary({
+      queryOneFn,
+      employeeId: emp.employee_id,
+      month,
+      year,
+      existingDraftPayrollId: existingDraftId,
+    });
 
-    const bonusRow = queryOneFn(
-      `SELECT COALESCE(SUM(amount), 0) AS total_bonus
-       FROM bonuses
-       WHERE employee_id = ? AND payroll_id IS NULL
-         AND CAST(strftime('%m', bonus_date) AS INTEGER) = ?
-         AND CAST(strftime('%Y', bonus_date) AS INTEGER) = ?`,
-      [emp.employee_id, month, year]
-    );
+    const bonusRow = existingDraftId
+      ? queryOneFn(
+          `SELECT COALESCE(SUM(amount), 0) AS total_bonus
+           FROM bonuses
+           WHERE employee_id = ? AND (payroll_id IS NULL OR payroll_id = ?)
+             AND CAST(strftime('%m', bonus_date) AS INTEGER) = ?
+             AND CAST(strftime('%Y', bonus_date) AS INTEGER) = ?`,
+          [emp.employee_id, existingDraftId, month, year]
+        )
+      : queryOneFn(
+          `SELECT COALESCE(SUM(amount), 0) AS total_bonus
+           FROM bonuses
+           WHERE employee_id = ? AND payroll_id IS NULL
+             AND CAST(strftime('%m', bonus_date) AS INTEGER) = ?
+             AND CAST(strftime('%Y', bonus_date) AS INTEGER) = ?`,
+          [emp.employee_id, month, year]
+        );
 
-    const dedRow = queryOneFn(
-      `SELECT COALESCE(SUM(amount), 0) AS total_ded
-       FROM deductions
-       WHERE employee_id = ? AND payroll_id IS NULL
-         AND CAST(strftime('%m', deduction_date) AS INTEGER) = ?
-         AND CAST(strftime('%Y', deduction_date) AS INTEGER) = ?`,
-      [emp.employee_id, month, year]
-    );
+    const dedRow = existingDraftId
+      ? queryOneFn(
+          `SELECT COALESCE(SUM(amount), 0) AS total_ded
+           FROM deductions
+           WHERE employee_id = ? AND (payroll_id IS NULL OR payroll_id = ?)
+             AND CAST(strftime('%m', deduction_date) AS INTEGER) = ?
+             AND CAST(strftime('%Y', deduction_date) AS INTEGER) = ?`,
+          [emp.employee_id, existingDraftId, month, year]
+        )
+      : queryOneFn(
+          `SELECT COALESCE(SUM(amount), 0) AS total_ded
+           FROM deductions
+           WHERE employee_id = ? AND payroll_id IS NULL
+             AND CAST(strftime('%m', deduction_date) AS INTEGER) = ?
+             AND CAST(strftime('%Y', deduction_date) AS INTEGER) = ?`,
+          [emp.employee_id, month, year]
+        );
 
     const activeAdvances = queryAllFn(
       `SELECT id, monthly_installment, remaining_balance
@@ -213,10 +232,293 @@ function calculateEmployeePayrollsForPeriod({
       taxSlabs: slabs,
     });
 
-    items.push({ emp, calc });
+    items.push({ emp, calc, existingDraftId });
   }
 
   return { fiscalYear, resolvedBs, items };
+}
+
+/**
+ * Fetches total approved, unclaimed overtime hours for an employee in a period.
+ * Only rows with overtime_status = 'approved' and either NULL overtime_payroll_id
+ * or matching the specific draft payroll being recalculated are included.
+ */
+export function fetchApprovedOvertimeSummary({
+  queryOneFn,
+  employeeId,
+  month,
+  year,
+  existingDraftPayrollId = null,
+}) {
+  if (existingDraftPayrollId) {
+    return queryOneFn(
+      `SELECT COALESCE(SUM(overtime_hours), 0) AS ot_hours
+       FROM attendance
+       WHERE employee_id = ?
+         AND overtime_hours > 0
+         AND overtime_status = 'approved'
+         AND (overtime_payroll_id IS NULL OR overtime_payroll_id = ?)
+         AND CAST(strftime('%m', attendance_date) AS INTEGER) = ?
+         AND CAST(strftime('%Y', attendance_date) AS INTEGER) = ?`,
+      [employeeId, existingDraftPayrollId, month, year]
+    );
+  }
+  return queryOneFn(
+    `SELECT COALESCE(SUM(overtime_hours), 0) AS ot_hours
+     FROM attendance
+     WHERE employee_id = ?
+       AND overtime_hours > 0
+       AND overtime_status = 'approved'
+       AND overtime_payroll_id IS NULL
+       AND CAST(strftime('%m', attendance_date) AS INTEGER) = ?
+       AND CAST(strftime('%Y', attendance_date) AS INTEGER) = ?`,
+    [employeeId, month, year]
+  );
+}
+
+/**
+ * Re-links approved overtime attendance rows to a draft payroll inside a transaction,
+ * clearing any stale links first so rejections or re-generations never double-count.
+ */
+function syncDraftOvertimeLinks({ tx, payrollId, employeeId, month, year }) {
+  tx.execute('UPDATE attendance SET overtime_payroll_id = NULL WHERE overtime_payroll_id = ?', [
+    payrollId,
+  ]);
+  tx.execute(
+    `UPDATE attendance
+     SET overtime_payroll_id = ?
+     WHERE employee_id = ?
+       AND overtime_hours > 0
+       AND overtime_status = 'approved'
+       AND overtime_payroll_id IS NULL
+       AND CAST(strftime('%m', attendance_date) AS INTEGER) = ?
+       AND CAST(strftime('%Y', attendance_date) AS INTEGER) = ?`,
+    [payrollId, employeeId, month, year]
+  );
+}
+
+/**
+ * Recalculates a single existing DRAFT payroll row using latest approved overtime,
+ * approved unpaid leave, active advances, bonuses, and deductions.
+ * Never modifies finalized or paid payroll rows.
+ */
+export function recalculateDraftPayrollRow({ tx, payrollId, includeDashainBonus = null }) {
+  const existing = tx.queryOne('SELECT * FROM payroll WHERE id = ?', [payrollId]);
+  if (!existing || existing.status !== 'draft') return null;
+
+  const settings = tx.queryOne('SELECT * FROM payroll_settings WHERE id = 1') || {};
+  const resolvedBs =
+    existing.bs_year && existing.bs_month
+      ? { bsYear: Number(existing.bs_year), bsMonth: Number(existing.bs_month) }
+      : adToBsPeriod(existing.pay_year, existing.pay_month);
+  const fiscalYear = getFiscalYearForPeriod(
+    resolvedBs.bsYear,
+    resolvedBs.bsMonth,
+    existing.pay_year,
+    existing.pay_month
+  );
+  const periodDate = `${existing.pay_year}-${String(existing.pay_month).padStart(2, '0')}-01`;
+  const lastDayOfMonth = new Date(existing.pay_year, existing.pay_month, 0).getDate();
+  const periodEndDate = `${existing.pay_year}-${String(existing.pay_month).padStart(2, '0')}-${String(
+    lastDayOfMonth
+  ).padStart(2, '0')}`;
+  const slabs = selectTaxSlabsForFiscalYear({
+    queryAllFn: tx.queryAll,
+    fiscalYear,
+    periodDate,
+  });
+
+  const emp = tx.queryOne(
+    `SELECT e.id AS employee_id, e.employee_code, e.first_name, e.last_name,
+            e.marital_status, e.enroll_ssf, e.enroll_epf, e.cit_monthly_amount
+     FROM employees e
+     WHERE e.id = ?`,
+    [existing.employee_id]
+  );
+  if (!emp) return null;
+
+  let struct = tx.queryOne(
+    `SELECT basic_salary, housing_allowance, transport_allowance,
+            medical_allowance, other_allowances, provident_fund_percent
+     FROM salary_structures
+     WHERE employee_id = ? AND effective_from <= ?
+     ORDER BY effective_from DESC, id DESC
+     LIMIT 1`,
+    [emp.employee_id, periodEndDate]
+  );
+  if (!struct) {
+    struct = tx.queryOne(
+      `SELECT basic_salary, housing_allowance, transport_allowance,
+              medical_allowance, other_allowances, provident_fund_percent
+       FROM salary_structures
+       WHERE employee_id = ? AND is_current = 1
+       ORDER BY id DESC
+       LIMIT 1`,
+      [emp.employee_id]
+    );
+  }
+  if (!struct) return null;
+
+  const fullEmp = { ...emp, ...struct };
+
+  const unpaidRow = tx.queryOne(
+    `SELECT COALESCE(SUM(lr.total_days), 0) AS unpaid_days
+     FROM leave_requests lr
+     INNER JOIN leave_types lt ON lt.id = lr.leave_type_id
+     WHERE lr.employee_id = ? AND lr.status = 'approved' AND lt.is_paid = 0
+       AND CAST(strftime('%m', lr.start_date) AS INTEGER) = ?
+       AND CAST(strftime('%Y', lr.start_date) AS INTEGER) = ?`,
+    [emp.employee_id, existing.pay_month, existing.pay_year]
+  );
+
+  // Unlink stale draft OT links first so rejected/edited rows are excluded cleanly
+  tx.execute('UPDATE attendance SET overtime_payroll_id = NULL WHERE overtime_payroll_id = ?', [
+    payrollId,
+  ]);
+  const otRow = fetchApprovedOvertimeSummary({
+    queryOneFn: tx.queryOne,
+    employeeId: emp.employee_id,
+    month: existing.pay_month,
+    year: existing.pay_year,
+    existingDraftPayrollId: null,
+  });
+
+  const bonusRow = tx.queryOne(
+    `SELECT COALESCE(SUM(amount), 0) AS total_bonus
+     FROM bonuses
+     WHERE employee_id = ? AND (payroll_id IS NULL OR payroll_id = ?)
+       AND CAST(strftime('%m', bonus_date) AS INTEGER) = ?
+       AND CAST(strftime('%Y', bonus_date) AS INTEGER) = ?`,
+    [emp.employee_id, payrollId, existing.pay_month, existing.pay_year]
+  );
+  const dedRow = tx.queryOne(
+    `SELECT COALESCE(SUM(amount), 0) AS total_ded
+     FROM deductions
+     WHERE employee_id = ? AND (payroll_id IS NULL OR payroll_id = ?)
+       AND CAST(strftime('%m', deduction_date) AS INTEGER) = ?
+       AND CAST(strftime('%Y', deduction_date) AS INTEGER) = ?`,
+    [emp.employee_id, payrollId, existing.pay_month, existing.pay_year]
+  );
+
+  const activeAdvances = tx.queryAll(
+    `SELECT id, monthly_installment, remaining_balance
+     FROM salary_advances
+     WHERE employee_id = ? AND status = 'active' AND remaining_balance > 0`,
+    [emp.employee_id]
+  );
+  const advanceInstallmentTotal = activeAdvances.reduce(
+    (sum, adv) => sum + Math.min(Number(adv.monthly_installment || 0), Number(adv.remaining_balance || 0)),
+    0
+  );
+
+  // Preserve Dashain festival bonus if caller didn't explicitly toggle it and it was previously applied
+  const hadDashainLine = Boolean(
+    tx.queryOne(
+      "SELECT id FROM payroll_details WHERE payroll_id = ? AND component_code = 'BONUSES' AND remarks LIKE '%Dashain%'",
+      [payrollId]
+    )
+  );
+  const applyDashain = includeDashainBonus === null ? hadDashainLine : Boolean(includeDashainBonus);
+
+  const calc = computePayrollBreakdown({
+    structure: fullEmp,
+    settings,
+    maritalStatus: fullEmp.marital_status || 'single',
+    enrollSsf: fullEmp.enroll_ssf ?? 1,
+    enrollEpf: fullEmp.enroll_epf ?? 0,
+    citMonthlyAmount: fullEmp.cit_monthly_amount ?? 0,
+    workingDays: existing.working_days || settings.working_days_per_month || 26,
+    unpaidLeaveDays: Number(unpaidRow?.unpaid_days || 0),
+    overtimeHours: Number(otRow?.ot_hours || 0),
+    bonusesTotal: Number(bonusRow?.total_bonus || 0),
+    manualDeductionsTotal: Number(dedRow?.total_ded || 0),
+    advanceInstallmentTotal,
+    includeDashainBonus: applyDashain,
+    taxSlabs: slabs,
+  });
+
+  tx.execute(
+    `UPDATE payroll
+     SET working_days = ?,
+         unpaid_leave_days = ?,
+         basic_salary = ?,
+         total_allowances = ?,
+         overtime_hours = ?,
+         overtime_hourly_rate = ?,
+         overtime_multiplier = ?,
+         overtime_pay = ?,
+         total_bonuses = ?,
+         gross_salary = ?,
+         tax_deduction = ?,
+         unpaid_leave_deduction = ?,
+         ssf_employee = ?,
+         ssf_employer = ?,
+         epf_employee = ?,
+         epf_employer = ?,
+         cit_deduction = ?,
+         advance_deduction = ?,
+         other_deductions = ?,
+         net_salary = ?
+     WHERE id = ? AND status = 'draft'`,
+    [
+      calc.workingDays,
+      calc.unpaidLeaveDays,
+      calc.basicSalary,
+      calc.totalAllowances,
+      calc.overtimeHours,
+      calc.overtimeHourlyRate,
+      calc.overtimeMultiplier,
+      calc.overtimePay,
+      calc.totalBonuses,
+      calc.grossSalary,
+      calc.taxDeduction,
+      calc.unpaidLeaveDeduction,
+      calc.ssfEmployee,
+      calc.ssfEmployer,
+      calc.epfEmployee,
+      calc.epfEmployer,
+      calc.citDeduction,
+      calc.advanceDeduction,
+      calc.otherDeductions,
+      calc.netSalary,
+      payrollId,
+    ]
+  );
+
+  syncDraftOvertimeLinks({
+    tx,
+    payrollId,
+    employeeId: emp.employee_id,
+    month: existing.pay_month,
+    year: existing.pay_year,
+  });
+
+  writePayrollDetailLines(tx, payrollId, calc, fullEmp);
+
+  tx.execute(
+    `UPDATE bonuses SET payroll_id = ?
+     WHERE employee_id = ? AND payroll_id IS NULL
+       AND CAST(strftime('%m', bonus_date) AS INTEGER) = ?
+       AND CAST(strftime('%Y', bonus_date) AS INTEGER) = ?`,
+    [payrollId, emp.employee_id, existing.pay_month, existing.pay_year]
+  );
+  tx.execute(
+    `UPDATE deductions SET payroll_id = ?
+     WHERE employee_id = ? AND payroll_id IS NULL
+       AND CAST(strftime('%m', deduction_date) AS INTEGER) = ?
+       AND CAST(strftime('%Y', deduction_date) AS INTEGER) = ?`,
+    [payrollId, emp.employee_id, existing.pay_month, existing.pay_year]
+  );
+
+  return {
+    payrollId,
+    employeeId: emp.employee_id,
+    overtimeHours: calc.overtimeHours,
+    overtimeHourlyRate: calc.overtimeHourlyRate,
+    overtimePay: calc.overtimePay,
+    grossSalary: calc.grossSalary,
+    netSalary: calc.netSalary,
+  };
 }
 
 export async function previewMonthlyPayroll({
@@ -369,17 +671,95 @@ export async function generateMonthlyPayroll({
   });
 
   const createdIds = [];
-  for (const { emp, calc } of items) {
+  const updatedIds = [];
+  for (const { emp, calc, existingDraftId } of items) {
+    if (existingDraftId) {
+      tx.execute(
+        `UPDATE payroll
+         SET working_days = ?,
+             unpaid_leave_days = ?,
+             basic_salary = ?,
+             total_allowances = ?,
+             overtime_hours = ?,
+             overtime_hourly_rate = ?,
+             overtime_multiplier = ?,
+             overtime_pay = ?,
+             total_bonuses = ?,
+             gross_salary = ?,
+             tax_deduction = ?,
+             unpaid_leave_deduction = ?,
+             ssf_employee = ?,
+             ssf_employer = ?,
+             epf_employee = ?,
+             epf_employer = ?,
+             cit_deduction = ?,
+             advance_deduction = ?,
+             other_deductions = ?,
+             net_salary = ?
+         WHERE id = ? AND status = 'draft'`,
+        [
+          calc.workingDays,
+          calc.unpaidLeaveDays,
+          calc.basicSalary,
+          calc.totalAllowances,
+          calc.overtimeHours,
+          calc.overtimeHourlyRate,
+          calc.overtimeMultiplier,
+          calc.overtimePay,
+          calc.totalBonuses,
+          calc.grossSalary,
+          calc.taxDeduction,
+          calc.unpaidLeaveDeduction,
+          calc.ssfEmployee,
+          calc.ssfEmployer,
+          calc.epfEmployee,
+          calc.epfEmployer,
+          calc.citDeduction,
+          calc.advanceDeduction,
+          calc.otherDeductions,
+          calc.netSalary,
+          existingDraftId,
+        ]
+      );
+      updatedIds.push(existingDraftId);
+
+      syncDraftOvertimeLinks({
+        tx,
+        payrollId: existingDraftId,
+        employeeId: emp.employee_id,
+        month,
+        year,
+      });
+      writePayrollDetailLines(tx, existingDraftId, calc, emp);
+
+      tx.execute(
+        `UPDATE bonuses SET payroll_id = ?
+         WHERE employee_id = ? AND payroll_id IS NULL
+           AND CAST(strftime('%m', bonus_date) AS INTEGER) = ?
+           AND CAST(strftime('%Y', bonus_date) AS INTEGER) = ?`,
+        [existingDraftId, emp.employee_id, month, year]
+      );
+      tx.execute(
+        `UPDATE deductions SET payroll_id = ?
+         WHERE employee_id = ? AND payroll_id IS NULL
+           AND CAST(strftime('%m', deduction_date) AS INTEGER) = ?
+           AND CAST(strftime('%Y', deduction_date) AS INTEGER) = ?`,
+        [existingDraftId, emp.employee_id, month, year]
+      );
+      continue;
+    }
+
     const res = tx.execute(
       `INSERT INTO payroll (
         employee_id, pay_month, pay_year, bs_year, bs_month,
         working_days, unpaid_leave_days,
-        basic_salary, total_allowances, overtime_pay, total_bonuses,
-        gross_salary, tax_deduction, unpaid_leave_deduction,
+        basic_salary, total_allowances,
+        overtime_hours, overtime_hourly_rate, overtime_multiplier, overtime_pay,
+        total_bonuses, gross_salary, tax_deduction, unpaid_leave_deduction,
         ssf_employee, ssf_employer, epf_employee, epf_employer,
         cit_deduction, advance_deduction, other_deductions,
         net_salary, status, generated_by
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)`,
       [
         emp.employee_id,
         month,
@@ -390,6 +770,9 @@ export async function generateMonthlyPayroll({
         calc.unpaidLeaveDays,
         calc.basicSalary,
         calc.totalAllowances,
+        calc.overtimeHours,
+        calc.overtimeHourlyRate,
+        calc.overtimeMultiplier,
         calc.overtimePay,
         calc.totalBonuses,
         calc.grossSalary,
@@ -409,6 +792,14 @@ export async function generateMonthlyPayroll({
     const payrollId = res.insertId;
     createdIds.push(payrollId);
 
+    syncDraftOvertimeLinks({
+      tx,
+      payrollId,
+      employeeId: emp.employee_id,
+      month,
+      year,
+    });
+
     // Record itemized payroll_details rows for full auditability
     writePayrollDetailLines(tx, payrollId, calc, emp);
 
@@ -427,37 +818,47 @@ export async function generateMonthlyPayroll({
       [payrollId, emp.employee_id, month, year]
     );
   }
-  return createdIds;
+  return { createdIds, updatedIds };
 }
 
 function writePayrollDetailLines(tx, payrollId, calc, emp = {}) {
   tx.execute('DELETE FROM payroll_details WHERE payroll_id = ?', [payrollId]);
+  const overtimeRemarks =
+    Number(calc.overtimeHours || 0) > 0
+      ? `${Number(calc.overtimeHours).toFixed(1)}h @ NPR ${Number(
+          calc.overtimeHourlyRate || 0
+        ).toFixed(2)}/hr (${Number(calc.overtimeMultiplier || 1.5)}x)`
+      : null;
+  const bonusRemarks =
+    Number(calc.dashainBonus || 0) > 0
+      ? `Includes Dashain Festival Allowance (NPR ${Number(calc.dashainBonus).toFixed(2)})`
+      : null;
   const lines = [
-    ['BASIC', 'Basic Salary', 'earning', calc.basicSalary],
-    ['HOUSING', 'Housing Allowance', 'earning', Number(emp.housing_allowance || 0)],
-    ['TRANSPORT', 'Transport Allowance', 'earning', Number(emp.transport_allowance || 0)],
-    ['MEDICAL', 'Medical Allowance', 'earning', Number(emp.medical_allowance || 0)],
-    ['OTHER_ALLOW', 'Other Allowances', 'earning', Number(emp.other_allowances || 0)],
-    ['OVERTIME', 'Overtime Pay', 'earning', calc.overtimePay],
-    ['BONUSES', 'Bonuses & Festival Allowance', 'earning', calc.totalBonuses],
-    ['TDS', 'Income Tax (TDS)', 'deduction', calc.taxDeduction],
-    ['SSF_EMP', 'SSF Employee Contribution', 'deduction', calc.ssfEmployee],
-    ['EPF_EMP', 'EPF Employee Contribution', 'deduction', calc.epfEmployee],
-    ['CIT', 'Citizen Investment Trust (CIT)', 'deduction', calc.citDeduction],
-    ['LOP', 'Unpaid Leave Deduction (LOP)', 'deduction', calc.unpaidLeaveDeduction],
-    ['ADVANCE', 'Salary Advance (Peski) Recovery', 'deduction', calc.advanceDeduction],
-    ['OTHER_DED', 'Other Deductions', 'deduction', calc.otherDeductions],
-    ['SSF_ER', 'SSF Employer Contribution', 'employer_contribution', calc.ssfEmployer],
-    ['EPF_ER', 'EPF Employer Contribution', 'employer_contribution', calc.epfEmployer],
+    ['BASIC', 'Basic Salary', 'earning', calc.basicSalary, null],
+    ['HOUSING', 'Housing Allowance', 'earning', Number(emp.housing_allowance || 0), null],
+    ['TRANSPORT', 'Transport Allowance', 'earning', Number(emp.transport_allowance || 0), null],
+    ['MEDICAL', 'Medical Allowance', 'earning', Number(emp.medical_allowance || 0), null],
+    ['OTHER_ALLOW', 'Other Allowances', 'earning', Number(emp.other_allowances || 0), null],
+    ['OVERTIME', 'Overtime Pay', 'earning', calc.overtimePay, overtimeRemarks],
+    ['BONUSES', 'Bonuses & Festival Allowance', 'earning', calc.totalBonuses, bonusRemarks],
+    ['TDS', 'Income Tax (TDS)', 'deduction', calc.taxDeduction, null],
+    ['SSF_EMP', 'SSF Employee Contribution', 'deduction', calc.ssfEmployee, null],
+    ['EPF_EMP', 'EPF Employee Contribution', 'deduction', calc.epfEmployee, null],
+    ['CIT', 'Citizen Investment Trust (CIT)', 'deduction', calc.citDeduction, null],
+    ['LOP', 'Unpaid Leave Deduction (LOP)', 'deduction', calc.unpaidLeaveDeduction, null],
+    ['ADVANCE', 'Salary Advance (Peski) Recovery', 'deduction', calc.advanceDeduction, null],
+    ['OTHER_DED', 'Other Deductions', 'deduction', calc.otherDeductions, null],
+    ['SSF_ER', 'SSF Employer Contribution', 'employer_contribution', calc.ssfEmployer, null],
+    ['EPF_ER', 'EPF Employer Contribution', 'employer_contribution', calc.epfEmployer, null],
   ];
 
-  for (const [code, name, type, amount] of lines) {
+  for (const [code, name, type, amount, remarks] of lines) {
     const rounded = roundMoney(amount || 0);
     if (rounded > 0 || code === 'BASIC') {
       tx.execute(
-        `INSERT INTO payroll_details (payroll_id, component_code, component_name, component_type, amount)
-         VALUES (?, ?, ?, ?, ?)`,
-        [payrollId, code, name, type, rounded]
+        `INSERT INTO payroll_details (payroll_id, component_code, component_name, component_type, amount, remarks)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [payrollId, code, name, type, rounded, remarks]
       );
     }
   }
@@ -517,10 +918,16 @@ export async function adjustDraftPayroll({
     [payrollId]
   );
   if (roundMoney(overtimePay) > 0) {
+    const otRemarks =
+      Number(row.overtime_hours || 0) > 0
+        ? `${Number(row.overtime_hours).toFixed(1)}h @ NPR ${Number(
+            row.overtime_hourly_rate || 0
+          ).toFixed(2)}/hr (${Number(row.overtime_multiplier || 1.5)}x)`
+        : null;
     execute(
-      `INSERT INTO payroll_details (payroll_id, component_code, component_name, component_type, amount)
-       VALUES (?, 'OVERTIME', 'Overtime Pay', 'earning', ?)`,
-      [payrollId, roundMoney(overtimePay)]
+      `INSERT INTO payroll_details (payroll_id, component_code, component_name, component_type, amount, remarks)
+       VALUES (?, 'OVERTIME', 'Overtime Pay', 'earning', ?, ?)`,
+      [payrollId, roundMoney(overtimePay), otRemarks]
     );
   }
   if (roundMoney(totalBonuses) > 0) {

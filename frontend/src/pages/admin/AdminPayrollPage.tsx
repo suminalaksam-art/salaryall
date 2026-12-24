@@ -694,7 +694,13 @@ export const AdminPayrollPage: React.FC = () => {
                         {formatMoney(Number(p.basic_salary) + Number(p.total_allowances))}
                       </td>
                       <td className="font-mono px-3 py-2.5 text-right text-slate-700">
-                        {formatMoney(Number(p.overtime_pay) + Number(p.total_bonuses))}
+                        <div>{formatMoney(Number(p.overtime_pay) + Number(p.total_bonuses))}</div>
+                        {Number(p.overtime_hours || 0) > 0 && (
+                          <div className="text-[10px] font-normal text-[#047857]">
+                            OT {Number(p.overtime_hours).toFixed(1)}h @{' '}
+                            {formatMoney(p.overtime_hourly_rate || 0)}/hr
+                          </div>
+                        )}
                       </td>
                       <td className="font-mono px-3 py-2.5 text-right font-semibold text-[#0F172A]">
                         {formatMoney(p.gross_salary)}

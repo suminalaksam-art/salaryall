@@ -129,8 +129,8 @@ export async function postGeneratePayroll(req, res, next) {
       throw new HttpError(400, parsed.error.issues[0]?.message || 'Invalid payroll period');
     }
 
-    const createdIds = await withTransaction(async (tx) => {
-      const ids = await generateMonthlyPayroll({
+    const result = await withTransaction(async (tx) => {
+      const { createdIds, updatedIds } = await generateMonthlyPayroll({
         tx,
         month: parsed.data.month,
         year: parsed.data.year,
@@ -151,21 +151,32 @@ export async function postGeneratePayroll(req, res, next) {
           bsYear: parsed.data.bsYear,
           bsMonth: parsed.data.bsMonth,
           includeDashainBonus: parsed.data.includeDashainBonus,
-          count: ids.length,
+          createdCount: createdIds.length,
+          updatedDraftCount: updatedIds.length,
         },
         tx,
       });
 
-      return ids;
+      return { createdIds, updatedIds };
     });
 
+    const createdCount = result.createdIds.length;
+    const updatedDraftCount = result.updatedIds.length;
+    let message = 'All active employees already have finalized or paid payroll records for this period.';
+    if (createdCount > 0 && updatedDraftCount > 0) {
+      message = `Generated draft payroll for ${createdCount} employee(s) and recalculated ${updatedDraftCount} existing draft(s) with latest approved overtime and leave data.`;
+    } else if (createdCount > 0) {
+      message = `Generated draft payroll for ${createdCount} active employee(s).`;
+    } else if (updatedDraftCount > 0) {
+      message = `Recalculated ${updatedDraftCount} existing draft payroll record(s) with latest approved overtime and leave data.`;
+    }
+
     res.status(201).json({
-      createdCount: createdIds.length,
-      createdIds,
-      message:
-        createdIds.length > 0
-          ? `Generated draft payroll for ${createdIds.length} active employees.`
-          : 'Payroll records already exist for all active employees in this period.',
+      createdCount,
+      updatedDraftCount,
+      createdIds: result.createdIds,
+      updatedIds: result.updatedIds,
+      message,
     });
   } catch (err) {
     next(err);
