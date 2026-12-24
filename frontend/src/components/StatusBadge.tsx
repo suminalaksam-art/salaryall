@@ -7,11 +7,13 @@ interface StatusBadgeProps {
 
 const STYLES: Record<string, string> = {
   paid: 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]',
+  completed: 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]',
   approved: 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]',
   active: 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]',
   present: 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]',
   settled: 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]',
   finalized: 'bg-sky-50 text-sky-800 border-sky-200',
+  processing: 'bg-amber-50 text-amber-800 border-amber-200',
   pending: 'bg-amber-50 text-amber-800 border-amber-200',
   draft: 'bg-slate-100 text-[#1E293B] border-slate-300',
   paused: 'bg-slate-100 text-slate-600 border-slate-200',
@@ -32,8 +34,13 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status }) => {
   const key = (status || '').toLowerCase();
   const cls = STYLES[key] || 'bg-slate-100 text-slate-700 border-slate-200';
   const isSuccess =
-    key === 'paid' || key === 'approved' || key === 'active' || key === 'present' || key === 'settled';
-  const isPending = key === 'pending' || key === 'draft';
+    key === 'paid' ||
+    key === 'completed' ||
+    key === 'approved' ||
+    key === 'active' ||
+    key === 'present' ||
+    key === 'settled';
+  const isPending = key === 'pending' || key === 'draft' || key === 'processing';
 
   return (
     <span

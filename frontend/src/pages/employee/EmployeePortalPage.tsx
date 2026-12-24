@@ -16,6 +16,7 @@ import { api, extractErrorMessage, formatMoney } from '../../services/api';
 import {
   AttendanceRecord,
   EmployeeRecord,
+  EmployeeSalaryStatus,
   LeaveBalance,
   LeaveRequest,
   LeaveType,
@@ -27,6 +28,7 @@ import { PayslipModal } from '../../components/PayslipModal';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useLanguage } from '../../context/LanguageContext';
 import { formatBsAdPeriod } from '../../utils/nepaliCalendar';
+import { maskBankAccountNumber } from '../../utils/bankMask';
 
 interface SalaryRevision {
   id: number;
@@ -63,6 +65,7 @@ export const EmployeePortalPage: React.FC<EmployeePortalPageProps> = ({
   const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
   const [payslips, setPayslips] = useState<PayslipDetail[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [salaryStatuses, setSalaryStatuses] = useState<EmployeeSalaryStatus[]>([]);
   const [salaryHistory, setSalaryHistory] = useState<SalaryRevision[]>([]);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [pwdForm, setPwdForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
@@ -86,7 +89,7 @@ export const EmployeePortalPage: React.FC<EmployeePortalPageProps> = ({
 
   const loadSelfData = useCallback(async () => {
     try {
-      const [attRes, metaRes, lvRes, psRes, payRes, salRes, notifRes] = await Promise.all([
+      const [attRes, metaRes, lvRes, psRes, payRes, salRes, notifRes, disRes] = await Promise.all([
         api.get<{ attendance: AttendanceRecord[] }>('/attendance'),
         api.get<{ leaveTypes: LeaveType[]; balances: LeaveBalance[] }>('/leaves/meta'),
         api.get<{ leaveRequests: LeaveRequest[] }>('/leaves'),
@@ -94,6 +97,7 @@ export const EmployeePortalPage: React.FC<EmployeePortalPageProps> = ({
         api.get<{ payments: PaymentRecord[] }>('/payments'),
         api.get<{ salaryStructures: SalaryRevision[] }>('/salary-structures'),
         api.get<{ notifications: NotificationRecord[] }>('/notifications?limit=15'),
+        api.get<{ salaryStatuses?: EmployeeSalaryStatus[] }>('/disbursements'),
       ]);
       const slipList = psRes.data.payslips || [];
       setAttendance(attRes.data.attendance || []);
@@ -102,6 +106,7 @@ export const EmployeePortalPage: React.FC<EmployeePortalPageProps> = ({
       setLeaves(lvRes.data.leaveRequests || []);
       setPayslips(slipList);
       setPayments(payRes.data.payments || []);
+      setSalaryStatuses(disRes.data.salaryStatuses || []);
       setSalaryHistory(salRes.data.salaryStructures || []);
       setNotifications(notifRes.data.notifications || []);
       setSelectedPayslipId((prev) => {
@@ -611,7 +616,9 @@ export const EmployeePortalPage: React.FC<EmployeePortalPageProps> = ({
                       <Landmark className="h-3.5 w-3.5 text-[#10B981]" />
                       <span className="font-mono truncate">
                         {selectedSlip.bank_name || 'Bank'} ·{' '}
-                        {selectedSlip.bank_account_number || 'Direct Deposit'}
+                        {selectedSlip.bank_account_number
+                          ? maskBankAccountNumber(selectedSlip.bank_account_number)
+                          : 'Direct Deposit'}
                       </span>
                     </span>
                   </div>
@@ -664,7 +671,10 @@ export const EmployeePortalPage: React.FC<EmployeePortalPageProps> = ({
                 {`${remainingDays}d`}
               </div>
               <div className="mt-1 text-xs text-slate-500">
-                {profile.employee_code} · Bank {profile.bank_account_number || 'Direct Deposit'}
+                {profile.employee_code} · Bank{' '}
+                {profile.bank_account_number
+                  ? maskBankAccountNumber(profile.bank_account_number)
+                  : 'Direct Deposit'}
               </div>
             </div>
           </div>
@@ -693,9 +703,12 @@ export const EmployeePortalPage: React.FC<EmployeePortalPageProps> = ({
                 <dd className="mt-1 font-mono text-[#0F172A]">{profile.hire_date}</dd>
               </div>
               <div className="rounded-xl bg-[#F8FAFC] px-4 py-3">
-                <dt className="text-slate-500">Bank &amp; Account</dt>
+                <dt className="text-slate-500">Bank &amp; Account (Masked)</dt>
                 <dd className="mt-1 font-mono text-[#0F172A]">
-                  {profile.bank_name || 'Bank'} · {profile.bank_account_number || 'Direct Deposit'}
+                  {profile.bank_name || 'Bank'} ·{' '}
+                  {profile.bank_account_number
+                    ? maskBankAccountNumber(profile.bank_account_number)
+                    : 'Direct Deposit'}
                 </dd>
               </div>
               <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-3">
@@ -1168,65 +1181,128 @@ export const EmployeePortalPage: React.FC<EmployeePortalPageProps> = ({
       )}
 
       {activeTab === 'payments' && (
-        <div className="surface-card overflow-hidden rounded-2xl">
-          <div className="border-b border-[#E2E8F0] px-5 py-4">
-            <h2 className="font-display text-sm font-bold text-[#0F172A]">
-              {t('navPaymentHistory')}
-            </h2>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] font-medium text-slate-600">
-                  <th className="px-5 py-2.5">Payment Date</th>
-                  <th className="px-4 py-2.5">Period</th>
-                  <th className="px-4 py-2.5">Reference</th>
-                  <th className="px-4 py-2.5">Method</th>
-                  <th className="px-4 py-2.5 text-right">Amount Paid</th>
-                  <th className="px-5 py-2.5 text-right">Payslip</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E2E8F0]">
-                {payments.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-5 py-8 text-center text-slate-500">
-                      {t('noPaymentsYet')}
-                    </td>
+        <div className="space-y-4">
+          <div className="surface-card overflow-hidden rounded-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] px-5 py-4">
+              <div>
+                <h2 className="font-display text-sm font-bold text-[#0F172A]">
+                  Salary Payment Status &amp; {t('navPaymentHistory')}
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Track your finalized salary disbursement status, payment reference, and download
+                  your payslip.
+                </p>
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] font-medium text-slate-600">
+                    <th className="px-5 py-2.5">Period</th>
+                    <th className="px-4 py-2.5">Payment Status</th>
+                    <th className="px-4 py-2.5">Payment Date</th>
+                    <th className="px-4 py-2.5">Bank (Masked)</th>
+                    <th className="px-4 py-2.5">Transaction Ref</th>
+                    <th className="px-4 py-2.5 text-right">Amount</th>
+                    <th className="px-5 py-2.5 text-right">Payslip</th>
                   </tr>
-                ) : (
-                  payments.map((pay) => (
-                    <tr key={pay.id} className="hover:bg-[#ECFDF5]/40">
-                      <td className="font-mono px-5 py-2.5 text-[#0F172A]">{pay.payment_date}</td>
-                      <td className="font-mono px-4 py-2.5 text-slate-600">
-                        {String(pay.pay_month).padStart(2, '0')}/{pay.pay_year}
-                      </td>
-                      <td className="font-mono px-4 py-2.5 text-slate-700">
-                        {pay.transaction_reference}
-                      </td>
-                      <td className="px-4 py-2.5 capitalize text-slate-600">
-                        {pay.payment_method.replace(/_/g, ' ')}
-                      </td>
-                      <td className="font-mono px-4 py-2.5 text-right font-bold text-[#047857]">
-                        {formatMoney(pay.amount_paid)}
-                      </td>
-                      <td className="px-5 py-2.5 text-right">
-                        {pay.payslip_id ? (
-                          <button
-                            type="button"
-                            onClick={() => setPreviewPayslipId(pay.payslip_id || null)}
-                            className="font-semibold text-[#047857] hover:underline"
-                          >
-                            {pay.payslip_number || 'View PDF'}
-                          </button>
-                        ) : (
-                          '—'
-                        )}
+                </thead>
+                <tbody className="divide-y divide-[#E2E8F0]">
+                  {salaryStatuses.length === 0 && payments.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-5 py-8 text-center text-slate-500">
+                        {t('noPaymentsYet')}
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  ) : salaryStatuses.length > 0 ? (
+                    salaryStatuses.map((item) => (
+                      <tr key={item.payroll_id} className="hover:bg-[#ECFDF5]/40">
+                        <td className="px-5 py-2.5">
+                          <div className="font-semibold text-[#0F172A]">{item.period_label}</div>
+                          {item.payment_method && (
+                            <div className="text-[10px] capitalize text-slate-500">
+                              {item.payment_method.replace(/_/g, ' ')}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <StatusBadge status={item.payment_status} />
+                          {item.failure_reason && item.payment_status === 'failed' && (
+                            <div className="mt-0.5 max-w-[160px] truncate text-[10px] text-red-600">
+                              Payment delayed — HR notified
+                            </div>
+                          )}
+                        </td>
+                        <td className="font-mono px-4 py-2.5 text-[#0F172A]">
+                          {item.payment_date || '—'}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <div className="text-slate-700">{item.bank_name || '—'}</div>
+                          <div className="font-mono text-[10px] text-slate-500">
+                            {item.bank_account_masked || '—'}
+                          </div>
+                        </td>
+                        <td className="font-mono px-4 py-2.5 text-slate-700">
+                          {item.transaction_reference || 'Pending disbursement'}
+                        </td>
+                        <td className="font-mono px-4 py-2.5 text-right font-bold text-[#047857]">
+                          {formatMoney(item.amount)}
+                        </td>
+                        <td className="px-5 py-2.5 text-right">
+                          {item.payslip_id ? (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewPayslipId(item.payslip_id || null)}
+                              className="inline-flex items-center gap-1 font-semibold text-[#047857] hover:underline"
+                            >
+                              <FileText className="h-3.5 w-3.5 text-[#10B981]" />
+                              Download PDF
+                            </button>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    payments.map((pay) => (
+                      <tr key={pay.id} className="hover:bg-[#ECFDF5]/40">
+                        <td className="font-mono px-5 py-2.5 text-slate-600">
+                          {formatBsAdPeriod(pay.pay_year, pay.pay_month, pay.bs_year, pay.bs_month)}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <StatusBadge status="paid" />
+                        </td>
+                        <td className="font-mono px-4 py-2.5 text-[#0F172A]">{pay.payment_date}</td>
+                        <td className="px-4 py-2.5 font-mono text-slate-600">
+                          {pay.bank_name || '—'} · {maskBankAccountNumber(pay.bank_account_number)}
+                        </td>
+                        <td className="font-mono px-4 py-2.5 text-slate-700">
+                          {pay.transaction_reference}
+                        </td>
+                        <td className="font-mono px-4 py-2.5 text-right font-bold text-[#047857]">
+                          {formatMoney(pay.amount_paid)}
+                        </td>
+                        <td className="px-5 py-2.5 text-right">
+                          {pay.payslip_id ? (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewPayslipId(pay.payslip_id || null)}
+                              className="inline-flex items-center gap-1 font-semibold text-[#047857] hover:underline"
+                            >
+                              <FileText className="h-3.5 w-3.5 text-[#10B981]" />
+                              Download PDF
+                            </button>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

@@ -341,6 +341,129 @@ export interface EsewaTransactionStatus {
   updated_at: string;
 }
 
+export type DisbursementStatus = 'finalized' | 'processing' | 'paid' | 'failed' | 'cancelled';
+
+export interface DisbursementConfig {
+  mode: 'simulated' | 'live';
+  isSimulated: boolean;
+  providerName: string;
+  configured: boolean;
+  supportedMethods: Array<'bank_transfer' | 'cheque' | 'cash'>;
+}
+
+export interface ReadyDisbursementItem {
+  payroll_id: number;
+  employee_id: number;
+  employee_code: string;
+  first_name: string;
+  last_name: string;
+  department_name: string;
+  designation_title: string;
+  pay_month: number;
+  pay_year: number;
+  bs_month: number | null;
+  bs_year: number | null;
+  period_label: string;
+  gross_salary: number;
+  net_salary: number;
+  payroll_status: 'finalized';
+  disbursement_status: DisbursementStatus;
+  bank_name: string | null;
+  bank_branch: string | null;
+  bank_account_masked: string | null;
+  bank_details_ref: string | null;
+  bank_valid: boolean;
+  bank_errors: string[];
+  payslip_id: number | null;
+  payslip_number: string | null;
+  latest_disbursement_id: number | null;
+  latest_transaction_reference: string | null;
+  latest_failure_reason: string | null;
+  latest_attempt_number: number;
+  finalized_at: string | null;
+}
+
+export interface DisbursementRecord {
+  id: number;
+  batch_id: number | null;
+  batch_reference: string | null;
+  payroll_id: number;
+  employee_id: number;
+  payment_id: number | null;
+  amount: number;
+  payment_method: 'bank_transfer' | 'cheque' | 'cash' | 'esewa';
+  provider_name: string;
+  mode: 'simulated' | 'live' | 'manual';
+  bank_name: string | null;
+  bank_branch: string | null;
+  bank_account_masked: string | null;
+  bank_details_ref: string | null;
+  transaction_reference: string;
+  provider_reference: string | null;
+  payment_date: string;
+  status: DisbursementStatus;
+  failure_reason: string | null;
+  retry_of_id: number | null;
+  attempt_number: number;
+  settled_at: string | null;
+  created_at: string;
+  updated_at: string;
+  pay_month: number;
+  pay_year: number;
+  bs_month: number | null;
+  bs_year: number | null;
+  period_label: string;
+  payroll_status: 'draft' | 'finalized' | 'paid';
+  employee_code: string;
+  first_name: string;
+  last_name: string;
+  department_name: string;
+  payslip_id: number | null;
+  payslip_number: string | null;
+  initiated_by_email?: string | null;
+  source: 'disbursement' | 'direct_payment';
+  can_retry: boolean;
+  can_cancel: boolean;
+}
+
+export interface DisbursementBatch {
+  id: number;
+  batch_reference: string;
+  payment_method: 'bank_transfer' | 'cheque' | 'cash' | 'esewa';
+  provider_name: string;
+  mode: 'simulated' | 'live';
+  total_employees: number;
+  total_amount: number;
+  success_count: number;
+  failed_count: number;
+  cancelled_count: number;
+  processing_count: number;
+  status: 'processing' | 'completed' | 'partial' | 'failed' | 'cancelled';
+  initiated_by_email?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EmployeeSalaryStatus {
+  payroll_id: number;
+  period_label: string;
+  pay_month: number;
+  pay_year: number;
+  bs_month: number | null;
+  bs_year: number | null;
+  amount: number;
+  gross_salary: number;
+  payment_status: DisbursementStatus;
+  payment_date: string | null;
+  payment_method: string | null;
+  transaction_reference: string | null;
+  failure_reason: string | null;
+  bank_name: string | null;
+  bank_account_masked: string | null;
+  payslip_id: number | null;
+  payslip_number: string | null;
+}
+
 export interface PayrollDetailLine {
   id: number;
   payroll_id: number;

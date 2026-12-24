@@ -81,6 +81,16 @@ import {
   handleEsewaSuccess,
   initiateEsewaPayment,
 } from '../controllers/esewaController.js';
+import {
+  getDisbursementBatches,
+  getDisbursementConfig,
+  getDisbursements,
+  getReadyDisbursements,
+  postBulkDisbursement,
+  postCancelDisbursement,
+  postInitiateDisbursement,
+  postRetryDisbursement,
+} from '../controllers/disbursementController.js';
 import { requireRole, verifyToken } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
@@ -176,6 +186,16 @@ router.post('/payments/esewa/initiate', verifyToken, requireRole('admin'), initi
 router.get('/payments/esewa/transactions/:transactionUuid', verifyToken, requireRole('admin'), getEsewaTransactionStatus);
 router.get('/payments/esewa/success', handleEsewaSuccess);
 router.get('/payments/esewa/failure', handleEsewaFailure);
+
+// Salary Disbursement Module (post-finalization individual, bulk, retry & history)
+router.get('/disbursements/config', verifyToken, requireRole('admin'), getDisbursementConfig);
+router.get('/disbursements/ready', verifyToken, requireRole('admin'), getReadyDisbursements);
+router.get('/disbursements/batches', verifyToken, requireRole('admin'), getDisbursementBatches);
+router.get('/disbursements', verifyToken, getDisbursements);
+router.post('/disbursements/initiate', verifyToken, requireRole('admin'), postInitiateDisbursement);
+router.post('/disbursements/bulk', verifyToken, requireRole('admin'), postBulkDisbursement);
+router.post('/disbursements/:id/retry', verifyToken, requireRole('admin'), postRetryDisbursement);
+router.post('/disbursements/:id/cancel', verifyToken, requireRole('admin'), postCancelDisbursement);
 
 router.get('/adjustments', verifyToken, requireRole('admin'), getBonusesDeductions);
 router.post('/bonuses', verifyToken, requireRole('admin'), postBonus);

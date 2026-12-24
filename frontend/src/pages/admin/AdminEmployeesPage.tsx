@@ -17,6 +17,7 @@ import { api, extractErrorMessage, formatMoney } from '../../services/api';
 import { ExportTable } from '../../services/exportTable';
 import { Department, Designation, EmployeeRecord } from '../../types/api';
 import { StatusBadge } from '../../components/StatusBadge';
+import { maskBankAccountNumber } from '../../utils/bankMask';
 
 export const AdminEmployeesPage: React.FC = () => {
   const [employees, setEmployees] = useState<EmployeeRecord[]>([]);
@@ -488,7 +489,7 @@ export const AdminEmployeesPage: React.FC = () => {
                           <span className="break-words">{emp.bank_name || 'Bank'}</span>
                         </div>
                         <div className="mt-0.5 pl-5 font-mono text-xs text-slate-600 break-all">
-                          {emp.bank_account_number || '—'}
+                          {maskBankAccountNumber(emp.bank_account_number)}
                         </div>
                         {hasStatutory && (
                           <div className="mt-1.5 flex flex-wrap items-center gap-1">
@@ -642,7 +643,7 @@ export const AdminEmployeesPage: React.FC = () => {
                               {emp.bank_name || 'Bank'}
                             </div>
                             <div className="font-mono text-slate-600 break-all">
-                              {emp.bank_account_number || '—'}
+                              {maskBankAccountNumber(emp.bank_account_number)}
                             </div>
                           </div>
                         </div>

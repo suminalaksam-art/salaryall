@@ -249,6 +249,61 @@ CREATE TABLE IF NOT EXISTS esewa_transactions (
   FOREIGN KEY (payment_id) REFERENCES payments(id) ON DELETE SET NULL
 );
 
+-- 14c. disbursement_batches (Bulk salary disbursement batch summaries)
+CREATE TABLE IF NOT EXISTS disbursement_batches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  batch_reference TEXT NOT NULL UNIQUE,
+  payment_method TEXT NOT NULL DEFAULT 'bank_transfer' CHECK (payment_method IN ('bank_transfer', 'cheque', 'cash', 'esewa')),
+  provider_name TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'simulated' CHECK (mode IN ('simulated', 'live')),
+  total_employees INTEGER NOT NULL DEFAULT 0,
+  total_amount DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+  success_count INTEGER NOT NULL DEFAULT 0,
+  failed_count INTEGER NOT NULL DEFAULT 0,
+  cancelled_count INTEGER NOT NULL DEFAULT 0,
+  processing_count INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'processing' CHECK (status IN ('processing', 'completed', 'partial', 'failed', 'cancelled')),
+  initiated_by INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (initiated_by) REFERENCES users(id) ON DELETE RESTRICT
+);
+
+-- 14d. disbursements (Per-attempt salary disbursement ledger & audit history)
+CREATE TABLE IF NOT EXISTS disbursements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  batch_id INTEGER NULL,
+  payroll_id INTEGER NOT NULL,
+  employee_id INTEGER NOT NULL,
+  payment_id INTEGER NULL,
+  amount DECIMAL(12, 2) NOT NULL,
+  payment_method TEXT NOT NULL DEFAULT 'bank_transfer' CHECK (payment_method IN ('bank_transfer', 'cheque', 'cash', 'esewa')),
+  provider_name TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'simulated' CHECK (mode IN ('simulated', 'live')),
+  bank_name TEXT NULL,
+  bank_branch TEXT NULL,
+  bank_account_masked TEXT NULL,
+  bank_details_ref TEXT NULL,
+  transaction_reference TEXT NOT NULL UNIQUE,
+  provider_reference TEXT NULL,
+  payment_date TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'processing' CHECK (status IN ('finalized', 'processing', 'paid', 'failed', 'cancelled')),
+  failure_reason TEXT NULL,
+  retry_of_id INTEGER NULL,
+  attempt_number INTEGER NOT NULL DEFAULT 1,
+  raw_response TEXT NULL,
+  initiated_by INTEGER NOT NULL,
+  settled_at TEXT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (batch_id) REFERENCES disbursement_batches(id) ON DELETE SET NULL,
+  FOREIGN KEY (payroll_id) REFERENCES payroll(id) ON DELETE RESTRICT,
+  FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE RESTRICT,
+  FOREIGN KEY (payment_id) REFERENCES payments(id) ON DELETE SET NULL,
+  FOREIGN KEY (retry_of_id) REFERENCES disbursements(id) ON DELETE SET NULL,
+  FOREIGN KEY (initiated_by) REFERENCES users(id) ON DELETE RESTRICT
+);
+
 -- 15. payslips
 CREATE TABLE IF NOT EXISTS payslips (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

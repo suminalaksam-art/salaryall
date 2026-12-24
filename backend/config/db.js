@@ -173,6 +173,11 @@ function migrateLegacyTables(db) {
 
   db.run('CREATE INDEX IF NOT EXISTS idx_esewa_tx_payroll ON esewa_transactions (payroll_id, status);');
   db.run('CREATE INDEX IF NOT EXISTS idx_esewa_tx_uuid ON esewa_transactions (transaction_uuid);');
+  db.run('CREATE INDEX IF NOT EXISTS idx_disbursements_payroll_status ON disbursements (payroll_id, status);');
+  db.run('CREATE INDEX IF NOT EXISTS idx_disbursements_employee ON disbursements (employee_id, created_at);');
+  db.run('CREATE INDEX IF NOT EXISTS idx_disbursements_batch ON disbursements (batch_id);');
+  db.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_disbursements_unique_paid ON disbursements (payroll_id) WHERE status = 'paid';");
+  db.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_disbursements_unique_processing ON disbursements (payroll_id) WHERE status = 'processing';");
 }
 
 function migratePaymentsTableForEsewa(db) {

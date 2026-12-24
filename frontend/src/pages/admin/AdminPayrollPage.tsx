@@ -29,6 +29,7 @@ import {
 import { StatusBadge } from '../../components/StatusBadge';
 import { PayslipModal } from '../../components/PayslipModal';
 import { BS_MONTHS, bsToAdPeriod, formatBsAdPeriod } from '../../utils/nepaliCalendar';
+import { maskBankAccountNumber } from '../../utils/bankMask';
 
 export const AdminPayrollPage: React.FC = () => {
   const [payrolls, setPayrolls] = useState<PayrollRecord[]>([]);
@@ -1627,6 +1628,39 @@ export const AdminPayrollPage: React.FC = () => {
               </button>
             </div>
             <form onSubmit={handleRecordPayment} className="space-y-3 px-5 py-4">
+              <div className="space-y-1.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Employee</span>
+                  <span className="font-semibold text-[#0F172A]">
+                    {paymentTarget.first_name} {paymentTarget.last_name} ({paymentTarget.employee_code})
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Bank</span>
+                  <span className="font-medium text-[#0F172A]">
+                    {paymentTarget.bank_name || 'Not provided'}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Account (Masked)</span>
+                  <span className="font-mono font-semibold text-[#0F172A]">
+                    {maskBankAccountNumber(paymentTarget.bank_account_number)}
+                  </span>
+                </div>
+                <div className="flex justify-between border-t border-[#E2E8F0] pt-1.5">
+                  <span className="font-semibold text-[#047857]">Final Net Salary</span>
+                  <span className="font-mono font-bold text-[#047857]">
+                    {formatMoney(paymentTarget.net_salary)}
+                  </span>
+                </div>
+              </div>
+              {paymentForm.paymentMethod === 'bank_transfer' &&
+                (!paymentTarget.bank_name || !paymentTarget.bank_account_number) && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-900">
+                    Bank details are missing for this employee. Update their profile or choose
+                    Cheque / Cash before disbursing.
+                  </div>
+                )}
               <div>
                 <label className="mb-1 block text-xs text-slate-600">Payment Method</label>
                 <select

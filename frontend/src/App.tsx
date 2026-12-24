@@ -21,6 +21,7 @@ import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
 import { AdminEmployeesPage } from './pages/admin/AdminEmployeesPage';
 import { AdminAttendanceLeavesPage } from './pages/admin/AdminAttendanceLeavesPage';
 import { AdminPayrollPage } from './pages/admin/AdminPayrollPage';
+import { AdminDisbursementPage } from './pages/admin/AdminDisbursementPage';
 import { AdminPayslipsReportsPage } from './pages/admin/AdminPayslipsReportsPage';
 import { AdminOrgPage } from './pages/admin/AdminOrgPage';
 import { EmployeePortalPage } from './pages/employee/EmployeePortalPage';
@@ -37,6 +38,7 @@ const AuthenticatedApp: React.FC = () => {
       { id: 'employees', label: t('navEmployees'), icon: Users },
       { id: 'attendance', label: t('navAttendanceLeave'), icon: CalendarCheck },
       { id: 'payroll', label: t('navPayrollRun'), icon: Cog, dividerBefore: true },
+      { id: 'disbursement', label: t('navDisbursement'), icon: CreditCard },
       { id: 'reports', label: t('navPayslipsReports'), icon: FileSpreadsheet },
       { id: 'settings', label: t('navSettings'), icon: Wrench },
     ],
@@ -78,6 +80,7 @@ const AuthenticatedApp: React.FC = () => {
         {section === 'employees' && <AdminEmployeesPage />}
         {section === 'attendance' && <AdminAttendanceLeavesPage />}
         {section === 'payroll' && <AdminPayrollPage />}
+        {section === 'disbursement' && <AdminDisbursementPage />}
         {section === 'reports' && <AdminPayslipsReportsPage />}
         {section === 'settings' && <AdminOrgPage />}
       </DashboardLayout>
