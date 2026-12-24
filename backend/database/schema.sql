@@ -210,13 +210,33 @@ CREATE TABLE IF NOT EXISTS payments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   payroll_id INTEGER NOT NULL,
   amount_paid DECIMAL(12, 2) NOT NULL,
-  payment_method TEXT NOT NULL DEFAULT 'bank_transfer' CHECK (payment_method IN ('bank_transfer', 'cheque', 'cash')),
+  payment_method TEXT NOT NULL DEFAULT 'bank_transfer' CHECK (payment_method IN ('bank_transfer', 'cheque', 'cash', 'esewa')),
   transaction_reference TEXT NOT NULL,
   payment_date TEXT NOT NULL,
   paid_by INTEGER NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   FOREIGN KEY (payroll_id) REFERENCES payroll(id) ON DELETE RESTRICT,
   FOREIGN KEY (paid_by) REFERENCES users(id) ON DELETE RESTRICT
+);
+
+-- 14b. esewa_transactions (eSewa ePay v2 initiation & verification audit trail)
+CREATE TABLE IF NOT EXISTS esewa_transactions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  payroll_id INTEGER NOT NULL,
+  transaction_uuid TEXT NOT NULL UNIQUE,
+  product_code TEXT NOT NULL,
+  expected_amount DECIMAL(12, 2) NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'complete', 'failed', 'cancelled', 'verification_failed')),
+  ref_id TEXT NULL,
+  esewa_status TEXT NULL,
+  raw_response TEXT NULL,
+  initiated_by INTEGER NOT NULL,
+  payment_id INTEGER NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (payroll_id) REFERENCES payroll(id) ON DELETE RESTRICT,
+  FOREIGN KEY (initiated_by) REFERENCES users(id) ON DELETE RESTRICT,
+  FOREIGN KEY (payment_id) REFERENCES payments(id) ON DELETE SET NULL
 );
 
 -- 15. payslips
@@ -380,3 +400,5 @@ CREATE INDEX IF NOT EXISTS idx_notifications_target_role ON notifications (targe
 CREATE INDEX IF NOT EXISTS idx_leave_requests_emp_status ON leave_requests (employee_id, status);
 CREATE INDEX IF NOT EXISTS idx_attendance_emp_date ON attendance (employee_id, attendance_date);
 CREATE INDEX IF NOT EXISTS idx_payroll_emp_period ON payroll (employee_id, pay_year, pay_month);
+CREATE INDEX IF NOT EXISTS idx_esewa_tx_payroll ON esewa_transactions (payroll_id, status);
+CREATE INDEX IF NOT EXISTS idx_esewa_tx_uuid ON esewa_transactions (transaction_uuid);

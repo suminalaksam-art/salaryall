@@ -143,6 +143,66 @@ function migrateLegacyTables(db) {
     FROM payroll_settings
     WHERE id = 1;
   `);
+
+  // Migrate payments CHECK constraint to include 'esewa' without losing any existing rows
+  migratePaymentsTableForEsewa(db);
+
+  // Add unique constraint index on payments(payroll_id) if no historical duplicates exist
+  const dupRes = db.exec(
+    'SELECT payroll_id FROM payments GROUP BY payroll_id HAVING COUNT(*) > 1 LIMIT 1;'
+  );
+  if (!dupRes[0]?.values?.length) {
+    db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_payroll_unique ON payments (payroll_id);');
+  }
+
+  db.run('CREATE INDEX IF NOT EXISTS idx_esewa_tx_payroll ON esewa_transactions (payroll_id, status);');
+  db.run('CREATE INDEX IF NOT EXISTS idx_esewa_tx_uuid ON esewa_transactions (transaction_uuid);');
+}
+
+function migratePaymentsTableForEsewa(db) {
+  const res = db.exec("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'payments';");
+  const tableSql = String(res[0]?.values?.[0]?.[0] || '');
+  if (!tableSql || tableSql.includes("'esewa'")) return;
+
+  // SQLite requires rebuilding the table to widen a CHECK constraint while preserving all rows/IDs
+  db.run('PRAGMA foreign_keys = OFF;');
+  db.run('BEGIN IMMEDIATE TRANSACTION;');
+  try {
+    db.run(`
+      CREATE TABLE payments_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        payroll_id INTEGER NOT NULL,
+        amount_paid DECIMAL(12, 2) NOT NULL,
+        payment_method TEXT NOT NULL DEFAULT 'bank_transfer' CHECK (payment_method IN ('bank_transfer', 'cheque', 'cash', 'esewa')),
+        transaction_reference TEXT NOT NULL,
+        payment_date TEXT NOT NULL,
+        paid_by INTEGER NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        FOREIGN KEY (payroll_id) REFERENCES payroll(id) ON DELETE RESTRICT,
+        FOREIGN KEY (paid_by) REFERENCES users(id) ON DELETE RESTRICT
+      );
+    `);
+    db.run(`
+      INSERT INTO payments_new (
+        id, payroll_id, amount_paid, payment_method, transaction_reference, payment_date, paid_by, created_at
+      )
+      SELECT
+        id, payroll_id, amount_paid, payment_method, transaction_reference, payment_date, paid_by, created_at
+      FROM payments;
+    `);
+    db.run('DROP TABLE payments;');
+    db.run('ALTER TABLE payments_new RENAME TO payments;');
+    db.run('COMMIT;');
+  } catch (err) {
+    try {
+      db.run('ROLLBACK;');
+    } catch {
+      // Ignore rollback error
+    }
+    throw err;
+  } finally {
+    db.run('PRAGMA foreign_keys = ON;');
+  }
 }
 
 export async function initDatabase() {

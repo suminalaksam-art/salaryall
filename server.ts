@@ -2,9 +2,12 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
+import { loadLocalEnv } from './backend/config/env.js';
 import { initDatabase } from './backend/config/db.js';
 import { ensureEnvConfiguredAdmin } from './backend/controllers/authController.js';
 import { createApiApp } from './backend/app.js';
+
+loadLocalEnv();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

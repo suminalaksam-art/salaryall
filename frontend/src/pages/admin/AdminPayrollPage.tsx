@@ -1,14 +1,16 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calculator,
   Check,
   CreditCard,
   Download,
+  ExternalLink,
   FileText,
   Lock,
   Pause,
   Play,
   Plus,
+  RefreshCw,
   Trash2,
   Wallet,
   X,
@@ -17,6 +19,8 @@ import { api, extractErrorMessage, formatMoney } from '../../services/api';
 import { ExportTable } from '../../services/exportTable';
 import {
   EmployeeRecord,
+  EsewaInitiateResponse,
+  EsewaTransactionStatus,
   PayrollRecord,
   PayrollSettings,
   SalaryAdvance,
@@ -55,6 +59,17 @@ export const AdminPayrollPage: React.FC = () => {
     transactionReference: `TXN-${Date.now()}`,
     paymentDate: new Date().toISOString().slice(0, 10),
   });
+  const [esewaInitiating, setEsewaInitiating] = useState(false);
+  const [esewaError, setEsewaError] = useState('');
+  const [pendingEsewaTx, setPendingEsewaTx] = useState<{
+    transactionUuid: string;
+    employeeName: string;
+    amount: string;
+    payrollId: number;
+  } | null>(null);
+  const esewaPopupRef = useRef<Window | null>(null);
+  const esewaPollRef = useRef<number | null>(null);
+  const esewaCheckingRef = useRef(false);
 
   const [bonusModalOpen, setBonusModalOpen] = useState(false);
   const [bonusForm, setBonusForm] = useState({
@@ -186,6 +201,194 @@ export const AdminPayrollPage: React.FC = () => {
       await loadData();
     } catch (err) {
       setError(extractErrorMessage(err));
+    }
+  };
+
+  const stopEsewaWatcher = useCallback(() => {
+    if (esewaPollRef.current !== null) {
+      window.clearInterval(esewaPollRef.current);
+      esewaPollRef.current = null;
+    }
+  }, []);
+
+  const checkPendingEsewaStatus = useCallback(
+    async (transactionUuid: string, fromReturn = false) => {
+      if (esewaCheckingRef.current) return;
+      esewaCheckingRef.current = true;
+      try {
+        const res = await api.get<{ transaction: EsewaTransactionStatus }>(
+          `/payments/esewa/transactions/${encodeURIComponent(transactionUuid)}`
+        );
+        const tx = res.data.transaction;
+        await loadData();
+
+        if (tx.status === 'complete') {
+          stopEsewaWatcher();
+          setPendingEsewaTx(null);
+          setEsewaError('');
+          setPaymentTarget(null);
+          setNotice(
+            `eSewa Test Mode payment verified and recorded as paid (Ref: ${tx.ref_id || tx.transaction_uuid}).`
+          );
+        } else if (
+          tx.status === 'failed' ||
+          tx.status === 'cancelled' ||
+          tx.status === 'verification_failed'
+        ) {
+          stopEsewaWatcher();
+          setPendingEsewaTx(null);
+          setEsewaError(
+            tx.status === 'cancelled'
+              ? 'eSewa Test Mode payment was cancelled. No salary was marked as paid.'
+              : tx.status === 'verification_failed'
+                ? 'eSewa payment verification failed. The salary remains finalized and unpaid.'
+                : 'eSewa Test Mode payment failed. No salary was marked as paid.'
+          );
+        } else if (fromReturn) {
+          setNotice(
+            'Checked eSewa Test Mode status: payment is still pending. Complete or cancel it in the eSewa window, then return here.'
+          );
+        }
+      } catch {
+        // Keep silent during background polling; explicit refresh surfaces any real issue
+      } finally {
+        esewaCheckingRef.current = false;
+      }
+    },
+    [loadData, stopEsewaWatcher]
+  );
+
+  useEffect(() => {
+    if (!pendingEsewaTx) {
+      stopEsewaWatcher();
+      return;
+    }
+
+    const txUuid = pendingEsewaTx.transactionUuid;
+    const handleMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; transactionUuid?: string } | null;
+      if (!data || data.type !== 'esewa-payment-finished') return;
+      if (data.transactionUuid && data.transactionUuid !== txUuid) return;
+      void checkPendingEsewaStatus(txUuid, true);
+    };
+    const handleFocus = () => {
+      void checkPendingEsewaStatus(txUuid, false);
+    };
+
+    window.addEventListener('message', handleMessage);
+    window.addEventListener('focus', handleFocus);
+
+    esewaPollRef.current = window.setInterval(() => {
+      const popup = esewaPopupRef.current;
+      if (popup && popup.closed) {
+        esewaPopupRef.current = null;
+        void checkPendingEsewaStatus(txUuid, true);
+      }
+    }, 1000);
+
+    return () => {
+      window.removeEventListener('message', handleMessage);
+      window.removeEventListener('focus', handleFocus);
+      stopEsewaWatcher();
+    };
+  }, [pendingEsewaTx, checkPendingEsewaStatus, stopEsewaWatcher]);
+
+  useEffect(() => () => stopEsewaWatcher(), [stopEsewaWatcher]);
+
+  const submitEsewaFormInPopup = (
+    formUrl: string,
+    fields: Record<string, string>,
+    popup: Window | null
+  ) => {
+    const appendAndSubmit = (doc: Document, target?: string) => {
+      const form = doc.createElement('form');
+      form.method = 'POST';
+      form.action = formUrl;
+      if (target) form.target = target;
+      form.style.display = 'none';
+      for (const [key, value] of Object.entries(fields)) {
+        const input = doc.createElement('input');
+        input.type = 'hidden';
+        input.name = key;
+        input.value = String(value);
+        form.appendChild(input);
+      }
+      doc.body.appendChild(form);
+      form.submit();
+      if (target) {
+        doc.body.removeChild(form);
+      }
+    };
+
+    if (popup && !popup.closed) {
+      try {
+        popup.document.title = 'Redirecting to eSewa Test Mode...';
+        popup.document.body.replaceChildren();
+        const msg = popup.document.createElement('p');
+        msg.textContent = 'Connecting to eSewa ePay v2 (Test Mode)... Please wait.';
+        msg.style.fontFamily = 'system-ui, sans-serif';
+        msg.style.padding = '24px';
+        msg.style.color = '#0F172A';
+        popup.document.body.appendChild(msg);
+        appendAndSubmit(popup.document);
+        return;
+      } catch {
+        // Fallback below if popup document cannot be written
+      }
+    }
+    appendAndSubmit(document, '_blank');
+  };
+
+  const handlePayWithEsewa = async () => {
+    if (!paymentTarget || paymentTarget.status !== 'finalized') return;
+    setError('');
+    setEsewaError('');
+    setNotice('');
+
+    // Open the window synchronously on user click so browsers do not block the popup
+    const popup = window.open(
+      'about:blank',
+      'esewa_checkout',
+      'width=540,height=740,scrollbars=yes,resizable=yes'
+    );
+    esewaPopupRef.current = popup;
+    if (popup && !popup.closed) {
+      try {
+        const msg = popup.document.createElement('p');
+        msg.textContent = 'Preparing eSewa Test Mode payment...';
+        msg.style.fontFamily = 'system-ui, sans-serif';
+        msg.style.padding = '24px';
+        msg.style.color = '#0F172A';
+        popup.document.body.appendChild(msg);
+      } catch {
+        // Ignore if cross-origin restricted
+      }
+    }
+
+    setEsewaInitiating(true);
+    try {
+      const res = await api.post<EsewaInitiateResponse>('/payments/esewa/initiate', {
+        payrollId: paymentTarget.id,
+      });
+      const data = res.data;
+      setPendingEsewaTx({
+        transactionUuid: data.transactionUuid,
+        employeeName: data.employeeName,
+        amount: data.amount,
+        payrollId: data.payrollId,
+      });
+      setNotice(
+        `eSewa Test Mode window opened for ${data.employeeName} (NPR ${data.amount}). Complete or cancel the test payment there, then return here.`
+      );
+      submitEsewaFormInPopup(data.formUrl, data.fields, popup);
+    } catch (err) {
+      if (popup && !popup.closed) {
+        popup.close();
+      }
+      esewaPopupRef.current = null;
+      setEsewaError(extractErrorMessage(err, 'Unable to start eSewa Test Mode payment'));
+    } finally {
+      setEsewaInitiating(false);
     }
   };
 
@@ -535,6 +738,7 @@ export const AdminPayrollPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => {
+                                setEsewaError('');
                                 setPaymentTarget(p);
                                 setPaymentForm({
                                   paymentMethod: 'bank_transfer',
@@ -991,7 +1195,10 @@ export const AdminPayrollPage: React.FC = () => {
               <div className="flex justify-end gap-2 border-t border-[#E2E8F0] pt-3">
                 <button
                   type="button"
-                  onClick={() => setPaymentTarget(null)}
+                  onClick={() => {
+                    setEsewaError('');
+                    setPaymentTarget(null);
+                  }}
                   className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50"
                 >
                   Cancel
@@ -1004,6 +1211,56 @@ export const AdminPayrollPage: React.FC = () => {
                 </button>
               </div>
             </form>
+
+            {paymentTarget.status === 'finalized' && (
+              <div className="border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-4">
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    Or Pay Online (eSewa ePay v2)
+                  </span>
+                  <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800">
+                    Test Mode
+                  </span>
+                </div>
+
+                {esewaError && (
+                  <div className="mb-2.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                    {esewaError}
+                  </div>
+                )}
+
+                {pendingEsewaTx && pendingEsewaTx.payrollId === paymentTarget.id && (
+                  <div className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    <span>
+                      Waiting for eSewa Test Mode window ({pendingEsewaTx.transactionUuid}).
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void checkPendingEsewaStatus(pendingEsewaTx.transactionUuid, true)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      Refresh
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={esewaInitiating}
+                  onClick={() => void handlePayWithEsewa()}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#60BB46] px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#4FA338] disabled:opacity-60"
+                >
+                  <Wallet className="h-4 w-4 shrink-0" />
+                  {esewaInitiating ? 'Opening eSewa (Test Mode)...' : 'Pay with eSewa (Test Mode)'}
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                </button>
+                <p className="mt-2 text-[11px] leading-snug text-slate-500">
+                  Opens eSewa sandbox in a new window so your login session stays active. No real
+                  money is charged.
+                </p>
+              </div>
+            )}
           </div>
         </div>
       )}

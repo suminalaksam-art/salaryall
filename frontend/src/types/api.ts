@@ -232,7 +232,7 @@ export interface PaymentRecord {
   last_name: string;
   department_name: string;
   amount_paid: number;
-  payment_method: 'bank_transfer' | 'cheque' | 'cash';
+  payment_method: 'bank_transfer' | 'cheque' | 'cash' | 'esewa';
   transaction_reference: string;
   payment_date: string;
   pay_month: number;
@@ -243,6 +243,32 @@ export interface PaymentRecord {
   payslip_number?: string | null;
   bank_name?: string | null;
   bank_account_number?: string | null;
+}
+
+export interface EsewaInitiateResponse {
+  testMode: boolean;
+  formUrl: string;
+  transactionUuid: string;
+  payrollId: number;
+  amount: string;
+  employeeName: string;
+  employeeCode: string;
+  fields: Record<string, string>;
+}
+
+export interface EsewaTransactionStatus {
+  id: number;
+  payroll_id: number;
+  transaction_uuid: string;
+  product_code: string;
+  expected_amount: number;
+  status: 'pending' | 'complete' | 'failed' | 'cancelled' | 'verification_failed';
+  ref_id: string | null;
+  esewa_status: string | null;
+  payment_id: number | null;
+  payroll_status: 'draft' | 'finalized' | 'paid';
+  created_at: string;
+  updated_at: string;
 }
 
 export interface PayrollDetailLine {

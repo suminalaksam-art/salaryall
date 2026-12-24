@@ -73,6 +73,12 @@ import {
   putAdjustPayroll,
   removeAdvance,
 } from '../controllers/payrollController.js';
+import {
+  getEsewaTransactionStatus,
+  handleEsewaFailure,
+  handleEsewaSuccess,
+  initiateEsewaPayment,
+} from '../controllers/esewaController.js';
 import { requireRole, verifyToken } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
@@ -162,6 +168,10 @@ router.put('/payroll/:id/adjust', verifyToken, requireRole('admin'), putAdjustPa
 router.patch('/payroll/finalize', verifyToken, requireRole('admin'), patchFinalizePayroll);
 router.get('/payments', verifyToken, getPayments);
 router.post('/payments', verifyToken, requireRole('admin'), postPayment);
+router.post('/payments/esewa/initiate', verifyToken, requireRole('admin'), initiateEsewaPayment);
+router.get('/payments/esewa/transactions/:transactionUuid', verifyToken, requireRole('admin'), getEsewaTransactionStatus);
+router.get('/payments/esewa/success', handleEsewaSuccess);
+router.get('/payments/esewa/failure', handleEsewaFailure);
 
 router.get('/adjustments', verifyToken, requireRole('admin'), getBonusesDeductions);
 router.post('/bonuses', verifyToken, requireRole('admin'), postBonus);

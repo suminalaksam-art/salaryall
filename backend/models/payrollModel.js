@@ -610,6 +610,12 @@ export async function recordPayment({
     err.status = 409;
     throw err;
   }
+  const existingPayment = tx.queryOne('SELECT id FROM payments WHERE payroll_id = ? LIMIT 1', [payrollId]);
+  if (existingPayment) {
+    const err = new Error('This salary has already been paid');
+    err.status = 409;
+    throw err;
+  }
 
   const res = tx.execute(
     `INSERT INTO payments (payroll_id, amount_paid, payment_method, transaction_reference, payment_date, paid_by)
@@ -626,6 +632,79 @@ export async function recordPayment({
     payYear: p.pay_year,
     amountPaid: p.net_salary,
   };
+}
+
+export function getPayrollForEsewaPayment({ tx, payrollId }) {
+  return tx.queryOne(
+    `SELECT p.id, p.employee_id, p.pay_month, p.pay_year, p.bs_month, p.bs_year,
+            p.net_salary, p.status,
+            e.employee_code, e.first_name, e.last_name
+     FROM payroll p
+     INNER JOIN employees e ON e.id = p.employee_id
+     WHERE p.id = ?
+     LIMIT 1`,
+    [payrollId]
+  );
+}
+
+export function createEsewaTransaction({
+  tx,
+  payrollId,
+  transactionUuid,
+  productCode,
+  expectedAmount,
+  initiatedByUserId,
+}) {
+  const res = tx.execute(
+    `INSERT INTO esewa_transactions (
+      payroll_id, transaction_uuid, product_code, expected_amount, status, initiated_by
+    ) VALUES (?, ?, ?, ?, 'pending', ?)`,
+    [payrollId, transactionUuid, productCode, Number(expectedAmount), initiatedByUserId]
+  );
+  return res.insertId;
+}
+
+export function getEsewaTransactionByUuid(transactionUuid, queryOneFn = queryOne) {
+  return queryOneFn(
+    `SELECT et.*, p.status AS payroll_status, p.net_salary AS payroll_net_salary,
+            p.employee_id, p.pay_month, p.pay_year,
+            e.first_name, e.last_name, e.employee_code
+     FROM esewa_transactions et
+     INNER JOIN payroll p ON p.id = et.payroll_id
+     INNER JOIN employees e ON e.id = p.employee_id
+     WHERE et.transaction_uuid = ?
+     LIMIT 1`,
+    [String(transactionUuid)]
+  );
+}
+
+export function updateEsewaTransactionStatus({
+  tx = null,
+  transactionUuid,
+  status,
+  refId = null,
+  esewaStatus = null,
+  rawResponse = null,
+  paymentId = null,
+}) {
+  const execFn = tx ? tx.execute : execute;
+  const serializedRaw =
+    rawResponse === null || rawResponse === undefined
+      ? null
+      : typeof rawResponse === 'string'
+        ? rawResponse
+        : JSON.stringify(rawResponse);
+  execFn(
+    `UPDATE esewa_transactions
+     SET status = ?,
+         ref_id = COALESCE(?, ref_id),
+         esewa_status = COALESCE(?, esewa_status),
+         raw_response = COALESCE(?, raw_response),
+         payment_id = COALESCE(?, payment_id),
+         updated_at = datetime('now')
+     WHERE transaction_uuid = ?`,
+    [status, refId, esewaStatus, serializedRaw, paymentId, String(transactionUuid)]
+  );
 }
 
 export async function getPayslipById(payslipId) {
