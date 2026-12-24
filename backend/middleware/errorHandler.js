@@ -31,7 +31,11 @@ export function errorHandler(err, _req, res, _next) {
     }
   }
 
-  if (status >= 500 && process.env.NODE_ENV === 'production') {
+  if (
+    status >= 500 &&
+    !(err instanceof HttpError && status === 503) &&
+    process.env.NODE_ENV === 'production'
+  ) {
     message = 'Internal server error';
   }
 
