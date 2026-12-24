@@ -250,7 +250,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onSelect
       .sort((a, b) => (a < b ? 1 : -1))
       .map((key) => {
         const [y, m] = key.split('-').map(Number);
-        return { key, label: formatBsAdPeriod(y, m) };
+        const match = payrolls.find((p) => p.pay_year === y && p.pay_month === m);
+        return { key, label: formatBsAdPeriod(y, m, match?.bs_year, match?.bs_month) };
       });
   }, [payrolls]);
 

@@ -4,6 +4,7 @@ import { HttpError } from '../middleware/errorHandler.js';
 import {
   addBonusOrDeduction,
   adjustDraftPayroll,
+  createControlledPayrollCorrection,
   createSalaryAdvance,
   deleteSalaryAdvance,
   finalizePayrollRows,
@@ -33,10 +34,19 @@ const generateSchema = z.object({
   bsMonth: z.coerce.number().int().min(1).max(12).optional(),
   workingDays: z.coerce.number().int().min(1).max(31).default(26),
   includeDashainBonus: z.boolean().default(false),
+  employeeIds: z.array(z.coerce.number().int().positive()).optional(),
 });
 
 const previewSchema = generateSchema.extend({
   search: z.string().max(120).optional(),
+});
+
+const correctionSchema = z.object({
+  type: z.enum(['addition', 'deduction']),
+  title: z.string().min(2).max(120),
+  amount: z.coerce.number().positive(),
+  effectiveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  reason: z.string().min(3).max(200),
 });
 
 const simulateTdsSchema = z.object({
@@ -88,8 +98,10 @@ export async function getPayrolls(req, res, next) {
   try {
     const month = req.query.month ? Number(req.query.month) : null;
     const year = req.query.year ? Number(req.query.year) : null;
+    const bsMonth = req.query.bsMonth ? Number(req.query.bsMonth) : null;
+    const bsYear = req.query.bsYear ? Number(req.query.bsYear) : null;
     const employeeId = req.user.role === 'admin' ? null : req.user.employeeId;
-    const payrolls = await listPayrollRuns({ month, year, employeeId });
+    const payrolls = await listPayrollRuns({ month, year, bsMonth, bsYear, employeeId });
     res.json({ payrolls });
   } catch (err) {
     next(err);
@@ -130,7 +142,7 @@ export async function postGeneratePayroll(req, res, next) {
     }
 
     const result = await withTransaction(async (tx) => {
-      const { createdIds, updatedIds } = await generateMonthlyPayroll({
+      const generated = await generateMonthlyPayroll({
         tx,
         month: parsed.data.month,
         year: parsed.data.year,
@@ -138,6 +150,7 @@ export async function postGeneratePayroll(req, res, next) {
         bsMonth: parsed.data.bsMonth,
         workingDays: parsed.data.workingDays,
         includeDashainBonus: parsed.data.includeDashainBonus,
+        employeeIds: parsed.data.employeeIds,
         generatedByUserId: req.user.userId,
       });
 
@@ -146,37 +159,111 @@ export async function postGeneratePayroll(req, res, next) {
         action: 'PAYROLL_GENERATED',
         entityName: 'payroll',
         details: {
-          month: parsed.data.month,
-          year: parsed.data.year,
-          bsYear: parsed.data.bsYear,
-          bsMonth: parsed.data.bsMonth,
+          month: generated.adMonth,
+          year: generated.adYear,
+          bsYear: generated.bsYear,
+          bsMonth: generated.bsMonth,
+          bsLabel: generated.bsLabel,
           includeDashainBonus: parsed.data.includeDashainBonus,
-          createdCount: createdIds.length,
-          updatedDraftCount: updatedIds.length,
+          selectedEmployeeCount: parsed.data.employeeIds?.length || null,
+          createdCount: generated.createdIds.length,
+          updatedDraftCount: generated.updatedIds.length,
         },
         tx,
       });
 
-      return { createdIds, updatedIds };
+      return generated;
     });
 
     const createdCount = result.createdIds.length;
     const updatedDraftCount = result.updatedIds.length;
-    let message = 'All active employees already have finalized or paid payroll records for this period.';
+    const scopeLabel =
+      parsed.data.employeeIds && parsed.data.employeeIds.length > 0
+        ? 'selected employee(s)'
+        : 'eligible active employee(s)';
+    let message = `All ${scopeLabel} already have finalized or paid payroll records for ${result.bsLabel}.`;
     if (createdCount > 0 && updatedDraftCount > 0) {
-      message = `Generated draft payroll for ${createdCount} employee(s) and recalculated ${updatedDraftCount} existing draft(s) with latest approved overtime and leave data.`;
+      message = `Generated draft payroll for ${createdCount} employee(s) and updated ${updatedDraftCount} existing draft(s) for ${result.bsLabel} with latest approved overtime and leave data.`;
     } else if (createdCount > 0) {
-      message = `Generated draft payroll for ${createdCount} active employee(s).`;
+      message = `Generated draft payroll for ${createdCount} ${scopeLabel} for ${result.bsLabel}.`;
     } else if (updatedDraftCount > 0) {
-      message = `Recalculated ${updatedDraftCount} existing draft payroll record(s) with latest approved overtime and leave data.`;
+      message = `Updated ${updatedDraftCount} existing draft payroll record(s) for ${result.bsLabel} with latest approved overtime and leave data.`;
     }
 
     res.status(201).json({
+      bsYear: result.bsYear,
+      bsMonth: result.bsMonth,
+      bsLabel: result.bsLabel,
+      adYear: result.adYear,
+      adMonth: result.adMonth,
       createdCount,
       updatedDraftCount,
       createdIds: result.createdIds,
       updatedIds: result.updatedIds,
       message,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function postPayrollCorrection(req, res, next) {
+  try {
+    const payrollId = Number(req.params.id);
+    if (!Number.isInteger(payrollId) || payrollId <= 0) {
+      throw new HttpError(400, 'Invalid payroll ID');
+    }
+    const parsed = correctionSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new HttpError(400, parsed.error.issues[0]?.message || 'Invalid correction payload');
+    }
+
+    const result = await withTransaction(async (tx) => {
+      const correction = createControlledPayrollCorrection({
+        tx,
+        payrollId,
+        type: parsed.data.type,
+        title: parsed.data.title,
+        amount: parsed.data.amount,
+        effectiveDate: parsed.data.effectiveDate,
+        reason: parsed.data.reason,
+      });
+
+      await logAudit({
+        userId: req.user.userId,
+        action: 'PAYROLL_CORRECTION_ISSUED',
+        entityName: 'payroll',
+        entityId: payrollId,
+        details: {
+          correctionId: correction.correctionId,
+          table: correction.table,
+          type: correction.type,
+          amount: correction.amount,
+          effectiveDate: correction.effectiveDate,
+          reason: parsed.data.reason,
+        },
+        tx,
+      });
+
+      if (correction.employeeUserId) {
+        createNotification({
+          userId: correction.employeeUserId,
+          title: 'Payroll Correction Scheduled',
+          message: `A controlled ${correction.type} of NPR ${correction.amount.toLocaleString()} (${parsed.data.title}) was scheduled for ${parsed.data.effectiveDate} referencing your finalized ${correction.sourcePeriodLabel} payroll.`,
+          category: 'salary',
+          entityType: 'payroll',
+          entityId: payrollId,
+          createdBy: req.user.userId,
+          tx,
+        });
+      }
+
+      return correction;
+    });
+
+    res.status(201).json({
+      correction: result,
+      message: `Correction queued for ${result.effectiveDate} payroll without altering the locked ${result.sourcePeriodLabel} payslip.`,
     });
   } catch (err) {
     next(err);

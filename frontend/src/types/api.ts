@@ -225,7 +225,64 @@ export interface PayrollRecord {
   status: 'draft' | 'finalized' | 'paid';
   payslip_id: number | null;
   payslip_number: string | null;
+  payment_id?: number | null;
+  payment_method?: 'bank_transfer' | 'cheque' | 'cash' | 'esewa' | null;
+  payment_reference?: string | null;
+  payment_date?: string | null;
+  latest_esewa_status?: 'pending' | 'complete' | 'failed' | 'cancelled' | 'verification_failed' | null;
+  latest_esewa_ref_id?: string | null;
   created_at?: string;
+}
+
+export interface PayrollPreviewEmployee {
+  employee_id: number;
+  employee_code: string;
+  first_name: string;
+  last_name: string;
+  department_name: string;
+  employment_status: 'active' | 'on_leave' | 'terminated';
+  has_salary_structure: boolean;
+  eligible: boolean;
+  ineligible_reason: string | null;
+  existing_payroll_id: number | null;
+  existing_status: 'draft' | 'finalized' | 'paid' | null;
+  approved_ot_hours: number;
+  pending_ot_hours: number;
+  rejected_ot_hours: number;
+  est_overtime_hourly_rate: number;
+  est_overtime_pay: number;
+  est_gross: number;
+  est_net: number;
+}
+
+export interface PayrollPeriodPreview {
+  fiscalYear: string;
+  bsYear: number;
+  bsMonth: number;
+  bsLabel: string;
+  adYear: number;
+  adMonth: number;
+  periodStatus: 'not_generated' | 'draft' | 'partial' | 'finalized' | 'paid';
+  eligibleCount: number;
+  existingCount: number;
+  existingDraftCount: number;
+  existingFinalizedCount: number;
+  existingPaidCount: number;
+  missingCount: number;
+  count: number;
+  totals: {
+    basic: number;
+    allowances: number;
+    overtimePay: number;
+    bonuses: number;
+    overtime: number;
+    gross: number;
+    tax: number;
+    statutory: number;
+    lopAndPeski: number;
+    net: number;
+  };
+  employees: PayrollPreviewEmployee[];
 }
 
 export interface PayslipDetail extends PayrollRecord {

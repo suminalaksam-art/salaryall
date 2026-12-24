@@ -21,6 +21,7 @@ import {
   EmployeeRecord,
   EsewaInitiateResponse,
   EsewaTransactionStatus,
+  PayrollPeriodPreview,
   PayrollRecord,
   PayrollSettings,
   SalaryAdvance,
@@ -39,6 +40,22 @@ export const AdminPayrollPage: React.FC = () => {
   const [bsMonth, setBsMonth] = useState(8); // Mangsir 2083
   const [workingDays, setWorkingDays] = useState(26);
   const [includeDashainBonus, setIncludeDashainBonus] = useState(false);
+  const periodInitializedRef = useRef(false);
+
+  const [periodPreview, setPeriodPreview] = useState<PayrollPeriodPreview | null>(null);
+  const [selectionMode, setSelectionMode] = useState<'all' | 'specific'>('all');
+  const [selectedEmployeeIds, setSelectedEmployeeIds] = useState<number[]>([]);
+  const [showAllPeriods, setShowAllPeriods] = useState(false);
+  const [generating, setGenerating] = useState(false);
+
+  const [correctionTarget, setCorrectionTarget] = useState<PayrollRecord | null>(null);
+  const [correctionForm, setCorrectionForm] = useState({
+    type: 'addition' as 'addition' | 'deduction',
+    title: '',
+    amount: '',
+    effectiveDate: new Date().toISOString().slice(0, 10),
+    reason: '',
+  });
 
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -110,9 +127,17 @@ export const AdminPayrollPage: React.FC = () => {
       setAdvances(advRes.data.advances);
       if (setRes.data.settings) {
         setSettings(setRes.data.settings);
-        setBsYear(setRes.data.settings.current_bs_year || 2083);
-        setBsMonth(setRes.data.settings.current_bs_month || 8);
-        setWorkingDays(setRes.data.settings.working_days_per_month || 26);
+        if (!periodInitializedRef.current) {
+          periodInitializedRef.current = true;
+          const initMonth = setRes.data.settings.current_bs_month || 8;
+          setBsYear(setRes.data.settings.current_bs_year || 2083);
+          setBsMonth(initMonth);
+          setWorkingDays(setRes.data.settings.working_days_per_month || 26);
+          setIncludeDashainBonus(
+            initMonth === (setRes.data.settings.dashain_bonus_month_bs ?? 6) &&
+              Boolean(setRes.data.settings.dashain_bonus_enabled ?? 1)
+          );
+        }
       }
       if (empRes.data.employees.length > 0) {
         const firstId = String(empRes.data.employees[0].id);
@@ -128,27 +153,98 @@ export const AdminPayrollPage: React.FC = () => {
     loadData();
   }, [loadData]);
 
-  const draftIds = payrolls.filter((p) => p.status === 'draft').map((p) => p.id);
   const mappedAd = useMemo(() => bsToAdPeriod(bsYear, bsMonth), [bsYear, bsMonth]);
   const selectedBsMeta = BS_MONTHS[bsMonth - 1];
+  const selectedPeriodLabel = `${selectedBsMeta?.name || `Month ${bsMonth}`} ${bsYear}`;
 
-  const handleGenerate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setNotice('');
+  const loadPeriodPreview = useCallback(async () => {
     try {
-      const res = await api.post<{ message: string }>('/payroll/generate', {
+      const res = await api.post<{ preview: PayrollPeriodPreview }>('/payroll/preview', {
         month: mappedAd.adMonth,
         year: mappedAd.adYear,
         bsYear,
         bsMonth,
         workingDays,
         includeDashainBonus,
+        employeeIds:
+          selectionMode === 'specific' && selectedEmployeeIds.length > 0
+            ? selectedEmployeeIds
+            : undefined,
       });
-      setNotice(`${selectedBsMeta?.name} ${bsYear}: ${res.data.message}`);
-      await loadData();
+      setPeriodPreview(res.data.preview);
+    } catch {
+      // Keep previous summary visible during transient updates
+    }
+  }, [mappedAd.adMonth, mappedAd.adYear, bsYear, bsMonth, workingDays, includeDashainBonus, selectionMode, selectedEmployeeIds]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadPeriodPreview();
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [loadPeriodPreview]);
+
+  const displayedPayrolls = useMemo(() => {
+    if (showAllPeriods) return payrolls;
+    return payrolls.filter(
+      (p) =>
+        (p.bs_year && p.bs_month
+          ? p.bs_year === bsYear && p.bs_month === bsMonth
+          : p.pay_year === mappedAd.adYear && p.pay_month === mappedAd.adMonth)
+    );
+  }, [payrolls, showAllPeriods, bsYear, bsMonth, mappedAd.adYear, mappedAd.adMonth]);
+
+  const draftIds = displayedPayrolls.filter((p) => p.status === 'draft').map((p) => p.id);
+
+  const periodOtTotals = useMemo(() => {
+    const list = periodPreview?.employees || [];
+    const approved = list.reduce((s, e) => s + Number(e.approved_ot_hours || 0), 0);
+    const pending = list.reduce((s, e) => s + Number(e.pending_ot_hours || 0), 0);
+    return { approved, pending };
+  }, [periodPreview]);
+
+  const toggleEmployeeSelection = (empId: number) => {
+    setSelectedEmployeeIds((prev) =>
+      prev.includes(empId) ? prev.filter((id) => id !== empId) : [...prev, empId]
+    );
+  };
+
+  const handleGenerate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setNotice('');
+    if (selectionMode === 'specific' && selectedEmployeeIds.length === 0) {
+      setError('Please select at least one eligible employee, or switch to All Employees.');
+      return;
+    }
+    const targetBsYear = bsYear;
+    const targetBsMonth = bsMonth;
+    const targetAd = bsToAdPeriod(targetBsYear, targetBsMonth);
+    const targetLabel = `${BS_MONTHS[targetBsMonth - 1]?.name || `Month ${targetBsMonth}`} ${targetBsYear}`;
+
+    setGenerating(true);
+    try {
+      const res = await api.post<{ message: string; bsLabel?: string }>('/payroll/generate', {
+        month: targetAd.adMonth,
+        year: targetAd.adYear,
+        bsYear: targetBsYear,
+        bsMonth: targetBsMonth,
+        workingDays,
+        includeDashainBonus,
+        employeeIds: selectionMode === 'specific' ? selectedEmployeeIds : undefined,
+      });
+      setShowAllPeriods(false);
+      const serverLabel = res.data.bsLabel || targetLabel;
+      setNotice(
+        res.data.message.includes(serverLabel)
+          ? res.data.message
+          : `${serverLabel}: ${res.data.message}`
+      );
+      await Promise.all([loadData(), loadPeriodPreview()]);
     } catch (err) {
       setError(extractErrorMessage(err));
+    } finally {
+      setGenerating(false);
     }
   };
 
@@ -161,9 +257,9 @@ export const AdminPayrollPage: React.FC = () => {
       });
       setConfirmFinalizeOpen(false);
       setNotice(
-        `Finalized ${res.data.finalizedCount} payroll records, updated Peski balances, and issued payslips.`
+        `Finalized ${res.data.finalizedCount} payroll record(s) for ${selectedPeriodLabel}, updated Peski balances, and issued payslips.`
       );
-      await loadData();
+      await Promise.all([loadData(), loadPeriodPreview()]);
     } catch (err) {
       setError(extractErrorMessage(err));
     }
@@ -181,7 +277,34 @@ export const AdminPayrollPage: React.FC = () => {
       });
       setAdjustTarget(null);
       setNotice('Draft payroll line updated.');
-      await loadData();
+      await Promise.all([loadData(), loadPeriodPreview()]);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    }
+  };
+
+  const handleSaveCorrection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!correctionTarget) return;
+    setError('');
+    try {
+      const res = await api.post<{ message: string }>(`/payroll/${correctionTarget.id}/correction`, {
+        type: correctionForm.type,
+        title: correctionForm.title,
+        amount: Number(correctionForm.amount),
+        effectiveDate: correctionForm.effectiveDate,
+        reason: correctionForm.reason,
+      });
+      setCorrectionTarget(null);
+      setCorrectionForm({
+        type: 'addition',
+        title: '',
+        amount: '',
+        effectiveDate: new Date().toISOString().slice(0, 10),
+        reason: '',
+      });
+      setNotice(res.data.message);
+      await Promise.all([loadData(), loadPeriodPreview()]);
     } catch (err) {
       setError(extractErrorMessage(err));
     }
@@ -474,7 +597,7 @@ export const AdminPayrollPage: React.FC = () => {
         { header: 'Net Salary', accessor: (p) => Number(p.net_salary || 0).toFixed(2) },
         { header: 'Status', accessor: (p) => p.status },
       ],
-      rows: payrolls,
+      rows: displayedPayrolls,
     });
   };
 
@@ -547,106 +670,294 @@ export const AdminPayrollPage: React.FC = () => {
       {/* UNIFIED BS MONTHLY PAYROLL GENERATOR BAR */}
       <form
         onSubmit={handleGenerate}
-        className="surface-card flex flex-col gap-3 rounded-2xl p-4 lg:flex-row lg:items-end lg:justify-between"
+        className="surface-card space-y-3 rounded-2xl p-4"
       >
-        <div className="flex flex-wrap items-end gap-2.5">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Nepali BS Month</label>
-            <select
-              value={bsMonth}
-              onChange={(e) => {
-                const m = Number(e.target.value);
-                setBsMonth(m);
-                if (m === (settings?.dashain_bonus_month_bs ?? 6)) {
-                  setIncludeDashainBonus(Boolean(settings?.dashain_bonus_enabled ?? 1));
-                }
-              }}
-              className="input-modern rounded-xl px-3 py-2 text-xs font-semibold"
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+          <div className="flex flex-wrap items-end gap-2.5">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">Nepali BS Month</label>
+              <select
+                value={bsMonth}
+                onChange={(e) => {
+                  const m = Number(e.target.value);
+                  setBsMonth(m);
+                  setIncludeDashainBonus(
+                    m === (settings?.dashain_bonus_month_bs ?? 6) &&
+                      Boolean(settings?.dashain_bonus_enabled ?? 1)
+                  );
+                }}
+                className="input-modern rounded-xl px-3 py-2 text-xs font-semibold"
+              >
+                {BS_MONTHS.map((m) => (
+                  <option key={m.bsMonth} value={m.bsMonth}>
+                    {m.name} ({m.adHint})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">BS Year</label>
+              <input
+                type="number"
+                min={2078}
+                max={2100}
+                value={bsYear}
+                onChange={(e) => setBsYear(Number(e.target.value))}
+                className="input-modern font-mono w-22 rounded-xl px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">Working Days</label>
+              <input
+                type="number"
+                min={1}
+                max={31}
+                value={workingDays}
+                onChange={(e) => setWorkingDays(Number(e.target.value))}
+                className="input-modern font-mono w-20 rounded-xl px-3 py-2 text-xs"
+              />
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-xs font-semibold text-[#047857]">
+              <input
+                type="checkbox"
+                checked={includeDashainBonus}
+                onChange={(e) => setIncludeDashainBonus(e.target.checked)}
+                className="accent-[#10B981]"
+              />
+              Dashain Bonus (1 Mo)
+            </label>
+            <button
+              type="submit"
+              disabled={generating}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#10B981] px-4 py-2 text-xs font-semibold text-white hover:bg-[#059669] disabled:opacity-50"
             >
-              {BS_MONTHS.map((m) => (
-                <option key={m.bsMonth} value={m.bsMonth}>
-                  {m.name} ({m.adHint})
-                </option>
-              ))}
-            </select>
+              {periodPreview && periodPreview.existingDraftCount > 0 ? (
+                <RefreshCw className="h-3.5 w-3.5" />
+              ) : (
+                <Play className="h-3.5 w-3.5" />
+              )}
+              {generating
+                ? 'Processing...'
+                : periodPreview && periodPreview.existingDraftCount > 0 && periodPreview.missingCount === 0
+                  ? `1. Refresh Draft (${selectedPeriodLabel})`
+                  : `1. Generate Draft (${selectedPeriodLabel})`}
+            </button>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">BS Year</label>
-            <input
-              type="number"
-              min={2078}
-              max={2100}
-              value={bsYear}
-              onChange={(e) => setBsYear(Number(e.target.value))}
-              className="input-modern font-mono w-22 rounded-xl px-3 py-2 text-xs"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Working Days</label>
-            <input
-              type="number"
-              min={1}
-              max={31}
-              value={workingDays}
-              onChange={(e) => setWorkingDays(Number(e.target.value))}
-              className="input-modern font-mono w-20 rounded-xl px-3 py-2 text-xs"
-            />
-          </div>
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-xs font-semibold text-[#047857]">
-            <input
-              type="checkbox"
-              checked={includeDashainBonus}
-              onChange={(e) => setIncludeDashainBonus(e.target.checked)}
-              className="accent-[#10B981]"
-            />
-            Dashain Bonus (1 Mo)
-          </label>
-          <button
-            type="submit"
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#10B981] px-4 py-2 text-xs font-semibold text-white hover:bg-[#059669]"
-          >
-            <Play className="h-3.5 w-3.5" />
-            1. Generate Draft ({selectedBsMeta?.name} {bsYear})
-          </button>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setBonusModalOpen(true)}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC]"
-          >
-            <Plus className="h-3.5 w-3.5 text-[#10B981]" />
-            Bonus / Deduction
-          </button>
-          <button
-            type="button"
-            onClick={handleDownloadCsv}
-            disabled={payrolls.length === 0}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-50"
-          >
-            <Download className="h-3.5 w-3.5 text-[#10B981]" />
-            Export CSV
-          </button>
-          {draftIds.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setConfirmFinalizeOpen(true)}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0F172A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E293B]"
+              onClick={() => setBonusModalOpen(true)}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC]"
             >
-              <Lock className="h-3.5 w-3.5 text-[#34D399]" />
-              2. Finalize Drafts ({draftIds.length})
+              <Plus className="h-3.5 w-3.5 text-[#10B981]" />
+              Bonus / Deduction
             </button>
+            <button
+              type="button"
+              onClick={handleDownloadCsv}
+              disabled={displayedPayrolls.length === 0}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5 text-[#10B981]" />
+              Export CSV
+            </button>
+            {draftIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setConfirmFinalizeOpen(true)}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0F172A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E293B]"
+              >
+                <Lock className="h-3.5 w-3.5 text-[#34D399]" />
+                2. Finalize Drafts ({draftIds.length})
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Payroll Summary & Employee Selection Scope */}
+        <div className="border-t border-[#E2E8F0] pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              <div>
+                <span className="text-slate-500">Selected Period: </span>
+                <span className="font-semibold text-[#0F172A]">
+                  {formatBsAdPeriod(mappedAd.adYear, mappedAd.adMonth, bsYear, bsMonth)}
+                </span>
+                {periodPreview?.fiscalYear && (
+                  <span className="ml-1 font-mono text-[11px] text-slate-500">
+                    (FY {periodPreview.fiscalYear})
+                  </span>
+                )}
+              </div>
+              <div>
+                <span className="text-slate-500">Eligible: </span>
+                <span className="font-mono font-semibold text-[#0F172A]">
+                  {periodPreview?.eligibleCount ?? 0}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500">Existing: </span>
+                <span className="font-mono font-semibold text-[#0F172A]">
+                  {periodPreview?.existingCount ?? 0}
+                </span>
+                {periodPreview && periodPreview.existingCount > 0 && (
+                  <span className="ml-1 text-[11px] text-slate-500">
+                    ({periodPreview.existingDraftCount} draft · {periodPreview.existingFinalizedCount} finalized · {periodPreview.existingPaidCount} paid)
+                  </span>
+                )}
+              </div>
+              <div>
+                <span className="text-slate-500">OT Hours: </span>
+                <span className="font-mono font-semibold text-[#047857]">
+                  {periodOtTotals.approved.toFixed(1)}h approved
+                </span>
+                {periodOtTotals.pending > 0 && (
+                  <span className="ml-1 text-[11px] font-medium text-amber-700">
+                    ({periodOtTotals.pending.toFixed(1)}h pending approval)
+                  </span>
+                )}
+              </div>
+              <div className="inline-flex items-center gap-1.5">
+                <span className="text-slate-500">Status:</span>
+                <StatusBadge status={periodPreview?.periodStatus || 'not_generated'} />
+              </div>
+            </div>
+
+            <div className="inline-flex items-center gap-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setSelectionMode('all')}
+                className={`rounded-lg px-2.5 py-1 font-semibold transition-colors ${
+                  selectionMode === 'all'
+                    ? 'bg-white text-[#0F172A] shadow-xs'
+                    : 'text-slate-500 hover:text-[#0F172A]'
+                }`}
+              >
+                All Employees
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectionMode('specific')}
+                className={`rounded-lg px-2.5 py-1 font-semibold transition-colors ${
+                  selectionMode === 'specific'
+                    ? 'bg-white text-[#0F172A] shadow-xs'
+                    : 'text-slate-500 hover:text-[#0F172A]'
+                }`}
+              >
+                Select Specific ({selectedEmployeeIds.length})
+              </button>
+            </div>
+          </div>
+
+          {selectionMode === 'specific' && periodPreview && (
+            <div className="mt-2.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-slate-600">
+                  Choose eligible employees for {selectedPeriodLabel}:
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedEmployeeIds(
+                        periodPreview.employees.filter((e) => e.eligible).map((e) => e.employee_id)
+                      )
+                    }
+                    className="font-semibold text-[#047857] hover:underline"
+                  >
+                    Select all eligible
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEmployeeIds([])}
+                    className="text-slate-500 hover:underline"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+              <div className="grid max-h-40 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
+                {periodPreview.employees.map((emp) => {
+                  const checked = selectedEmployeeIds.includes(emp.employee_id);
+                  return (
+                    <label
+                      key={emp.employee_id}
+                      className={`flex items-start gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                        emp.eligible
+                          ? checked
+                            ? 'cursor-pointer border-[#A7F3D0] bg-[#ECFDF5]'
+                            : 'cursor-pointer border-[#E2E8F0] bg-white hover:bg-[#ECFDF5]/40'
+                          : 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        disabled={!emp.eligible}
+                        checked={checked}
+                        onChange={() => toggleEmployeeSelection(emp.employee_id)}
+                        className="mt-0.5 accent-[#10B981]"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-semibold text-[#0F172A]">
+                          {emp.first_name} {emp.last_name} ({emp.employee_code})
+                        </span>
+                        <span className="block text-[10px] text-slate-500">
+                          {emp.eligible
+                            ? [
+                                emp.existing_status ? `Existing: ${emp.existing_status}` : 'Ready',
+                                emp.approved_ot_hours > 0
+                                  ? `OT ${emp.approved_ot_hours.toFixed(1)}h approved`
+                                  : null,
+                                emp.pending_ot_hours > 0
+                                  ? `${emp.pending_ot_hours.toFixed(1)}h pending`
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')
+                            : emp.ineligible_reason}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
           )}
         </div>
       </form>
 
       {/* UNIFIED MONTHLY PAYROLL RUN LEDGER */}
       <div className="surface-card overflow-hidden rounded-2xl">
-        <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] px-5 py-3.5">
           <h2 className="font-display text-sm font-bold text-[#0F172A]">
-            Monthly Payroll Runs ({payrolls.length})
+            Monthly Payroll Runs —{' '}
+            {showAllPeriods ? 'All Periods' : selectedPeriodLabel} ({displayedPayrolls.length})
           </h2>
+          <div className="inline-flex items-center gap-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-0.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setShowAllPeriods(false)}
+              className={`rounded-lg px-2.5 py-1 font-semibold transition-colors ${
+                !showAllPeriods
+                  ? 'bg-white text-[#0F172A] shadow-xs'
+                  : 'text-slate-500 hover:text-[#0F172A]'
+              }`}
+            >
+              {selectedPeriodLabel}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAllPeriods(true)}
+              className={`rounded-lg px-2.5 py-1 font-semibold transition-colors ${
+                showAllPeriods
+                  ? 'bg-white text-[#0F172A] shadow-xs'
+                  : 'text-slate-500 hover:text-[#0F172A]'
+              }`}
+            >
+              All Periods ({payrolls.length})
+            </button>
+          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs">
@@ -665,20 +976,27 @@ export const AdminPayrollPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E2E8F0]">
-              {payrolls.length === 0 ? (
+              {displayedPayrolls.length === 0 ? (
                 <tr>
                   <td colSpan={10} className="px-5 py-8 text-center text-sm text-slate-500">
-                    No payroll cycles generated yet. Select a BS month above and click Generate Draft.
+                    {showAllPeriods
+                      ? 'No payroll cycles generated yet. Select a BS month above and click Generate Draft.'
+                      : `No payroll records found for ${selectedPeriodLabel}. Click Generate Draft (${selectedPeriodLabel}) above.`}
                   </td>
                 </tr>
               ) : (
-                payrolls.map((p) => {
+                displayedPayrolls.map((p) => {
                   const statDed =
                     Number(p.ssf_employee || 0) +
                     Number(p.epf_employee || 0) +
                     Number(p.cit_deduction || 0);
                   const lopPeski =
                     Number(p.unpaid_leave_deduction || 0) + Number(p.advance_deduction || 0);
+                  const hasFailedPayment =
+                    p.status === 'finalized' &&
+                    (p.latest_esewa_status === 'failed' ||
+                      p.latest_esewa_status === 'cancelled' ||
+                      p.latest_esewa_status === 'verification_failed');
                   return (
                     <tr key={p.id} className="hover:bg-[#ECFDF5]/40">
                       <td className="px-5 py-2.5">
@@ -720,10 +1038,23 @@ export const AdminPayrollPage: React.FC = () => {
                         </span>
                       </td>
                       <td className="px-3 py-2.5">
-                        <StatusBadge status={p.status} />
+                        <div className="flex flex-col items-start gap-1">
+                          <StatusBadge status={p.status} />
+                          {hasFailedPayment && (
+                            <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-700">
+                              Payment {p.latest_esewa_status === 'cancelled' ? 'cancelled' : 'failed'}
+                            </span>
+                          )}
+                          {p.status === 'paid' && p.payment_method && (
+                            <span className="text-[10px] capitalize text-slate-500">
+                              {p.payment_method.replace('_', ' ')}
+                              {p.payment_reference ? ` · ${p.payment_reference}` : ''}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-5 py-2.5 text-right">
-                        <div className="inline-flex items-center gap-2">
+                        <div className="inline-flex flex-wrap items-center justify-end gap-2">
                           {p.status === 'draft' && (
                             <button
                               type="button"
@@ -758,6 +1089,24 @@ export const AdminPayrollPage: React.FC = () => {
                             >
                               <CreditCard className="h-3 w-3" />
                               Disburse
+                            </button>
+                          )}
+                          {(p.status === 'finalized' || p.status === 'paid') && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCorrectionTarget(p);
+                                setCorrectionForm({
+                                  type: 'addition',
+                                  title: '',
+                                  amount: '',
+                                  effectiveDate: new Date().toISOString().slice(0, 10),
+                                  reason: '',
+                                });
+                              }}
+                              className="rounded-lg border border-[#E2E8F0] bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-[#F8FAFC]"
+                            >
+                              Correction
                             </button>
                           )}
                           {p.payslip_id && (
@@ -1114,7 +1463,9 @@ export const AdminPayrollPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-600">Other Deductions (NPR)</label>
+                <label className="mb-1 block text-xs text-slate-600">
+                  Other Deductions incl. SSF/EPF/CIT/Peski (NPR)
+                </label>
                 <input
                   type="number"
                   step="0.01"
@@ -1139,6 +1490,119 @@ export const AdminPayrollPage: React.FC = () => {
                   className="rounded-xl bg-[#10B981] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#059669]"
                 >
                   Save Draft
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Controlled Correction Modal for Finalized / Paid Payroll */}
+      {correctionTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-xl">
+            <div className="flex items-center justify-between bg-[#0F172A] px-5 py-4 text-white">
+              <h3 className="font-display text-sm font-bold">
+                Correction: {correctionTarget.first_name} {correctionTarget.last_name}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCorrectionTarget(null)}
+                className="rounded-lg p-1 text-slate-300 hover:bg-[#1E293B] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveCorrection} className="space-y-3 px-5 py-4">
+              <p className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-[11px] text-slate-600">
+                Locked{' '}
+                {formatBsAdPeriod(
+                  correctionTarget.pay_year,
+                  correctionTarget.pay_month,
+                  correctionTarget.bs_year,
+                  correctionTarget.bs_month
+                )}{' '}
+                payslip will not be modified. This queues an audited adjustment for the next open
+                payroll cycle.
+              </p>
+              <div>
+                <label className="mb-1 block text-xs text-slate-600">Adjustment Type</label>
+                <select
+                  value={correctionForm.type}
+                  onChange={(e) =>
+                    setCorrectionForm({
+                      ...correctionForm,
+                      type: e.target.value as 'addition' | 'deduction',
+                    })
+                  }
+                  className="input-modern w-full rounded-xl px-3 py-2 text-sm"
+                >
+                  <option value="addition">Addition (Missed OT / Bonus)</option>
+                  <option value="deduction">Deduction (Overpayment Recovery)</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-600">Title</label>
+                <input
+                  required
+                  value={correctionForm.title}
+                  onChange={(e) => setCorrectionForm({ ...correctionForm, title: e.target.value })}
+                  placeholder="e.g. Missed 2h Overtime Adjustment"
+                  className="input-modern w-full rounded-xl px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-xs text-slate-600">Amount (NPR)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    value={correctionForm.amount}
+                    onChange={(e) =>
+                      setCorrectionForm({ ...correctionForm, amount: e.target.value })
+                    }
+                    className="input-modern font-mono w-full rounded-xl px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-slate-600">Apply In Period Date</label>
+                  <input
+                    type="date"
+                    required
+                    value={correctionForm.effectiveDate}
+                    onChange={(e) =>
+                      setCorrectionForm({ ...correctionForm, effectiveDate: e.target.value })
+                    }
+                    className="input-modern font-mono w-full rounded-xl px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-600">Audit Reason</label>
+                <input
+                  required
+                  minLength={3}
+                  value={correctionForm.reason}
+                  onChange={(e) => setCorrectionForm({ ...correctionForm, reason: e.target.value })}
+                  placeholder="Explain why this adjustment is required"
+                  className="input-modern w-full rounded-xl px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2 border-t border-[#E2E8F0] pt-3">
+                <button
+                  type="button"
+                  onClick={() => setCorrectionTarget(null)}
+                  className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-[#10B981] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#059669]"
+                >
+                  Queue Correction
                 </button>
               </div>
             </form>

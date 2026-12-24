@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Download, X } from 'lucide-react';
 import { api, extractErrorMessage, formatMoney } from '../services/api';
 import { PayslipDetail } from '../types/api';
+import { formatBsAdPeriod } from '../utils/nepaliCalendar';
 
 interface PayslipModalProps {
   payslipId: number | null;
@@ -121,7 +122,12 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payslipId, onClose }
                 <div>
                   <div className="text-xs text-slate-500">Pay Period</div>
                   <div className="font-mono font-medium text-[#0F172A]">
-                    {String(payslip.pay_month).padStart(2, '0')}/{payslip.pay_year}
+                    {formatBsAdPeriod(
+                      payslip.pay_year,
+                      payslip.pay_month,
+                      payslip.bs_year,
+                      payslip.bs_month
+                    )}
                   </div>
                   <div className="text-xs capitalize text-slate-500">
                     Status: {payslip.status} · {payslip.working_days} working days
@@ -210,6 +216,14 @@ export const PayslipModal: React.FC<PayslipModalProps> = ({ payslipId, onClose }
                       <dd className="font-mono text-base">{formatMoney(payslip.net_salary)}</dd>
                     </div>
                   </dl>
+                  {(Number(payslip.ssf_employer || 0) > 0 ||
+                    Number(payslip.epf_employer || 0) > 0) && (
+                    <div className="mt-2 rounded-lg bg-[#F8FAFC] px-2.5 py-1.5 text-[11px] text-slate-500">
+                      Employer Contributions (not deducted): SSF{' '}
+                      {formatMoney(payslip.ssf_employer || 0)} · EPF{' '}
+                      {formatMoney(payslip.epf_employer || 0)}
+                    </div>
+                  )}
                 </div>
               </div>
 

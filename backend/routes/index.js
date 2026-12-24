@@ -69,6 +69,7 @@ import {
   postDeduction,
   postGeneratePayroll,
   postPayment,
+  postPayrollCorrection,
   postPreviewPayroll,
   postSimulateTds,
   putAdjustPayroll,
@@ -167,6 +168,7 @@ router.post('/payroll/simulate-tds', verifyToken, requireRole('admin'), postSimu
 router.get('/payroll/:id/details', verifyToken, getPayrollDetails);
 router.post('/payroll/generate', verifyToken, requireRole('admin'), postGeneratePayroll);
 router.put('/payroll/:id/adjust', verifyToken, requireRole('admin'), putAdjustPayroll);
+router.post('/payroll/:id/correction', verifyToken, requireRole('admin'), postPayrollCorrection);
 router.patch('/payroll/finalize', verifyToken, requireRole('admin'), patchFinalizePayroll);
 router.get('/payments', verifyToken, getPayments);
 router.post('/payments', verifyToken, requireRole('admin'), postPayment);

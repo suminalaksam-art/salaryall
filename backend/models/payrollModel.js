@@ -1,17 +1,29 @@
 import { execute, queryAll, queryOne } from '../config/db.js';
-import { adToBsPeriod, getFiscalYearForPeriod } from '../services/nepaliCalendar.js';
+import { adToBsPeriod, bsToAdPeriod, formatBsLabel, getFiscalYearForPeriod } from '../services/nepaliCalendar.js';
 import { computePayrollBreakdown, roundMoney } from '../services/payrollService.js';
 
-export async function listPayrollRuns({ month = null, year = null, employeeId = null } = {}) {
+export async function listPayrollRuns({
+  month = null,
+  year = null,
+  bsMonth = null,
+  bsYear = null,
+  employeeId = null,
+} = {}) {
   const conditions = [];
   const params = [];
-  if (month) {
-    conditions.push('p.pay_month = ?');
-    params.push(Number(month));
-  }
-  if (year) {
-    conditions.push('p.pay_year = ?');
-    params.push(Number(year));
+  if (bsMonth && bsYear) {
+    conditions.push('( (p.bs_month = ? AND p.bs_year = ?) OR (p.bs_month IS NULL AND p.pay_month = ? AND p.pay_year = ?) )');
+    const ad = bsToAdPeriod(bsYear, bsMonth);
+    params.push(Number(bsMonth), Number(bsYear), ad.adMonth, ad.adYear);
+  } else {
+    if (month) {
+      conditions.push('p.pay_month = ?');
+      params.push(Number(month));
+    }
+    if (year) {
+      conditions.push('p.pay_year = ?');
+      params.push(Number(year));
+    }
   }
   if (employeeId) {
     conditions.push('p.employee_id = ?');
@@ -24,12 +36,31 @@ export async function listPayrollRuns({ month = null, year = null, employeeId = 
             e.ssf_number, e.epf_number, e.cit_number,
             e.bank_name, e.bank_branch, e.bank_account_number,
             d.name AS department_name, g.title AS designation_title,
-            ps.id AS payslip_id, ps.payslip_number
+            ps.id AS payslip_id, ps.payslip_number,
+            pay.id AS payment_id,
+            pay.payment_method,
+            pay.transaction_reference AS payment_reference,
+            pay.payment_date,
+            (
+              SELECT et.status
+              FROM esewa_transactions et
+              WHERE et.payroll_id = p.id
+              ORDER BY et.id DESC
+              LIMIT 1
+            ) AS latest_esewa_status,
+            (
+              SELECT et.ref_id
+              FROM esewa_transactions et
+              WHERE et.payroll_id = p.id
+              ORDER BY et.id DESC
+              LIMIT 1
+            ) AS latest_esewa_ref_id
      FROM payroll p
      INNER JOIN employees e ON e.id = p.employee_id
      INNER JOIN departments d ON d.id = e.department_id
      INNER JOIN designations g ON g.id = e.designation_id
      LEFT JOIN payslips ps ON ps.payroll_id = p.id
+     LEFT JOIN payments pay ON pay.payroll_id = p.id
      ${where}
      ORDER BY p.pay_year DESC, p.pay_month DESC, p.id DESC`,
     params
@@ -82,6 +113,7 @@ function calculateEmployeePayrollsForPeriod({
   workingDays,
   includeDashainBonus = false,
   search = '',
+  employeeIds = null,
   skipExisting = false,
 }) {
   const settings = queryOneFn('SELECT * FROM payroll_settings WHERE id = 1') || {};
@@ -89,23 +121,32 @@ function calculateEmployeePayrollsForPeriod({
     bsYear && bsMonth
       ? { bsYear: Number(bsYear), bsMonth: Number(bsMonth) }
       : adToBsPeriod(year, month);
-  const fiscalYear = getFiscalYearForPeriod(resolvedBs.bsYear, resolvedBs.bsMonth, year, month);
-  const periodDate = `${year}-${String(month).padStart(2, '0')}-01`;
+  const resolvedAd = bsYear && bsMonth ? bsToAdPeriod(resolvedBs.bsYear, resolvedBs.bsMonth) : { adYear: Number(year), adMonth: Number(month) };
+  const targetYear = resolvedAd.adYear;
+  const targetMonth = resolvedAd.adMonth;
+
+  const fiscalYear = getFiscalYearForPeriod(resolvedBs.bsYear, resolvedBs.bsMonth, targetYear, targetMonth);
+  const periodDate = `${targetYear}-${String(targetMonth).padStart(2, '0')}-01`;
   const slabs = selectTaxSlabsForFiscalYear({ queryAllFn, fiscalYear, periodDate });
 
-  const lastDayOfMonth = new Date(year, month, 0).getDate();
-  const periodEndDate = `${year}-${String(month).padStart(2, '0')}-${String(lastDayOfMonth).padStart(2, '0')}`;
+  const lastDayOfMonth = new Date(targetYear, targetMonth, 0).getDate();
+  const periodEndDate = `${targetYear}-${String(targetMonth).padStart(2, '0')}-${String(lastDayOfMonth).padStart(2, '0')}`;
   const q = String(search || '').trim().toLowerCase();
+  const selectedSet =
+    Array.isArray(employeeIds) && employeeIds.length > 0
+      ? new Set(employeeIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))
+      : null;
 
   const activeEmployees = queryAllFn(
     `SELECT e.id AS employee_id, e.employee_code, e.first_name, e.last_name,
-            e.marital_status, e.enroll_ssf, e.enroll_epf, e.cit_monthly_amount,
+            e.employment_status, e.marital_status, e.enroll_ssf, e.enroll_epf, e.cit_monthly_amount,
             d.name AS department_name
      FROM employees e
      INNER JOIN departments d ON d.id = e.department_id
      WHERE e.employment_status = 'active'`
   )
     .filter((emp) => {
+      if (selectedSet && !selectedSet.has(Number(emp.employee_id))) return false;
       if (!q) return true;
       return (
         `${emp.first_name} ${emp.last_name}`.toLowerCase().includes(q) ||
@@ -142,7 +183,7 @@ function calculateEmployeePayrollsForPeriod({
   for (const emp of activeEmployees) {
     const existing = queryOneFn(
       'SELECT id, status FROM payroll WHERE employee_id = ? AND pay_month = ? AND pay_year = ?',
-      [emp.employee_id, month, year]
+      [emp.employee_id, targetMonth, targetYear]
     );
     if (skipExisting && existing && existing.status !== 'draft') {
       continue;
@@ -157,14 +198,14 @@ function calculateEmployeePayrollsForPeriod({
        WHERE lr.employee_id = ? AND lr.status = 'approved' AND lt.is_paid = 0
          AND CAST(strftime('%m', lr.start_date) AS INTEGER) = ?
          AND CAST(strftime('%Y', lr.start_date) AS INTEGER) = ?`,
-      [emp.employee_id, month, year]
+      [emp.employee_id, targetMonth, targetYear]
     );
 
     const otRow = fetchApprovedOvertimeSummary({
       queryOneFn,
       employeeId: emp.employee_id,
-      month,
-      year,
+      month: targetMonth,
+      year: targetYear,
       existingDraftPayrollId: existingDraftId,
     });
 
@@ -175,7 +216,7 @@ function calculateEmployeePayrollsForPeriod({
            WHERE employee_id = ? AND (payroll_id IS NULL OR payroll_id = ?)
              AND CAST(strftime('%m', bonus_date) AS INTEGER) = ?
              AND CAST(strftime('%Y', bonus_date) AS INTEGER) = ?`,
-          [emp.employee_id, existingDraftId, month, year]
+          [emp.employee_id, existingDraftId, targetMonth, targetYear]
         )
       : queryOneFn(
           `SELECT COALESCE(SUM(amount), 0) AS total_bonus
@@ -183,7 +224,7 @@ function calculateEmployeePayrollsForPeriod({
            WHERE employee_id = ? AND payroll_id IS NULL
              AND CAST(strftime('%m', bonus_date) AS INTEGER) = ?
              AND CAST(strftime('%Y', bonus_date) AS INTEGER) = ?`,
-          [emp.employee_id, month, year]
+          [emp.employee_id, targetMonth, targetYear]
         );
 
     const dedRow = existingDraftId
@@ -193,7 +234,7 @@ function calculateEmployeePayrollsForPeriod({
            WHERE employee_id = ? AND (payroll_id IS NULL OR payroll_id = ?)
              AND CAST(strftime('%m', deduction_date) AS INTEGER) = ?
              AND CAST(strftime('%Y', deduction_date) AS INTEGER) = ?`,
-          [emp.employee_id, existingDraftId, month, year]
+          [emp.employee_id, existingDraftId, targetMonth, targetYear]
         )
       : queryOneFn(
           `SELECT COALESCE(SUM(amount), 0) AS total_ded
@@ -201,7 +242,7 @@ function calculateEmployeePayrollsForPeriod({
            WHERE employee_id = ? AND payroll_id IS NULL
              AND CAST(strftime('%m', deduction_date) AS INTEGER) = ?
              AND CAST(strftime('%Y', deduction_date) AS INTEGER) = ?`,
-          [emp.employee_id, month, year]
+          [emp.employee_id, targetMonth, targetYear]
         );
 
     const activeAdvances = queryAllFn(
@@ -232,10 +273,10 @@ function calculateEmployeePayrollsForPeriod({
       taxSlabs: slabs,
     });
 
-    items.push({ emp, calc, existingDraftId });
+    items.push({ emp, calc, existingDraftId, existingStatus: existing?.status || null });
   }
 
-  return { fiscalYear, resolvedBs, items };
+  return { fiscalYear, resolvedBs, resolvedAd, items };
 }
 
 /**
@@ -529,8 +570,9 @@ export async function previewMonthlyPayroll({
   workingDays,
   includeDashainBonus = false,
   search = '',
+  employeeIds = null,
 }) {
-  const { fiscalYear, resolvedBs, items } = calculateEmployeePayrollsForPeriod({
+  const { fiscalYear, resolvedBs, resolvedAd, items } = calculateEmployeePayrollsForPeriod({
     queryAllFn: queryAll,
     queryOneFn: queryOne,
     month,
@@ -540,13 +582,103 @@ export async function previewMonthlyPayroll({
     workingDays,
     includeDashainBonus,
     search,
+    employeeIds,
     skipExisting: false,
   });
+
+  const targetMonth = resolvedAd.adMonth;
+  const targetYear = resolvedAd.adYear;
+  const bsLabel = formatBsLabel(resolvedBs.bsYear, resolvedBs.bsMonth, targetYear, targetMonth);
+
+  // Full roster eligibility & OT overview for the selected period (ignoring employeeIds selection filter so admin can pick from all staff)
+  const allStaffRows = queryAll(
+    `SELECT e.id AS employee_id, e.employee_code, e.first_name, e.last_name,
+            e.employment_status, d.name AS department_name
+     FROM employees e
+     INNER JOIN departments d ON d.id = e.department_id
+     ORDER BY e.employee_code ASC, e.id ASC`
+  );
+
+  const calcByEmpId = new Map(items.map((entry) => [Number(entry.emp.employee_id), entry]));
+
+  const employeeSummaries = allStaffRows.map((staff) => {
+    const empId = Number(staff.employee_id);
+    const hasStruct = Boolean(
+      queryOne('SELECT id FROM salary_structures WHERE employee_id = ? LIMIT 1', [empId])
+    );
+    const existingPayroll = queryOne(
+      'SELECT id, status, overtime_hours, overtime_pay, gross_salary, net_salary FROM payroll WHERE employee_id = ? AND pay_month = ? AND pay_year = ?',
+      [empId, targetMonth, targetYear]
+    );
+    const otBreakdown = queryOne(
+      `SELECT
+         COALESCE(SUM(CASE WHEN overtime_status = 'approved' THEN overtime_hours ELSE 0 END), 0) AS approved_hours,
+         COALESCE(SUM(CASE WHEN overtime_hours > 0 AND (overtime_status IS NULL OR overtime_status IN ('none', 'pending')) THEN overtime_hours ELSE 0 END), 0) AS pending_hours,
+         COALESCE(SUM(CASE WHEN overtime_status = 'rejected' THEN overtime_hours ELSE 0 END), 0) AS rejected_hours
+       FROM attendance
+       WHERE employee_id = ?
+         AND CAST(strftime('%m', attendance_date) AS INTEGER) = ?
+         AND CAST(strftime('%Y', attendance_date) AS INTEGER) = ?`,
+      [empId, targetMonth, targetYear]
+    );
+
+    const eligible = staff.employment_status === 'active' && hasStruct;
+    const ineligibleReason =
+      staff.employment_status !== 'active'
+        ? `Status: ${staff.employment_status.replace('_', ' ')}`
+        : !hasStruct
+          ? 'Missing salary structure'
+          : null;
+
+    const previewCalc = calcByEmpId.get(empId)?.calc || null;
+
+    return {
+      employee_id: empId,
+      employee_code: staff.employee_code,
+      first_name: staff.first_name,
+      last_name: staff.last_name,
+      department_name: staff.department_name,
+      employment_status: staff.employment_status,
+      has_salary_structure: hasStruct,
+      eligible,
+      ineligible_reason: ineligibleReason,
+      existing_payroll_id: existingPayroll?.id || null,
+      existing_status: existingPayroll?.status || null,
+      approved_ot_hours: roundMoney(otBreakdown?.approved_hours || 0),
+      pending_ot_hours: roundMoney(otBreakdown?.pending_hours || 0),
+      rejected_ot_hours: roundMoney(otBreakdown?.rejected_hours || 0),
+      est_overtime_hourly_rate: previewCalc ? previewCalc.overtimeHourlyRate : 0,
+      est_overtime_pay: previewCalc ? previewCalc.overtimePay : 0,
+      est_gross: previewCalc ? previewCalc.grossSalary : 0,
+      est_net: previewCalc ? previewCalc.netSalary : 0,
+    };
+  });
+
+  const eligibleEmployees = employeeSummaries.filter((e) => e.eligible);
+  const existingPeriodRows = queryAll(
+    'SELECT status FROM payroll WHERE pay_month = ? AND pay_year = ?',
+    [targetMonth, targetYear]
+  );
+  const existingDraftCount = existingPeriodRows.filter((r) => r.status === 'draft').length;
+  const existingFinalizedCount = existingPeriodRows.filter((r) => r.status === 'finalized').length;
+  const existingPaidCount = existingPeriodRows.filter((r) => r.status === 'paid').length;
+  const existingCount = existingPeriodRows.length;
+  const missingCount = eligibleEmployees.filter((e) => !e.existing_payroll_id).length;
+
+  let periodStatus = 'not_generated';
+  if (existingCount > 0) {
+    if (existingPaidCount === existingCount && missingCount === 0) periodStatus = 'paid';
+    else if (existingFinalizedCount + existingPaidCount === existingCount && missingCount === 0) periodStatus = 'finalized';
+    else if (existingDraftCount === existingCount && missingCount === 0) periodStatus = 'draft';
+    else periodStatus = 'partial';
+  }
 
   const totals = items.reduce(
     (acc, { calc }) => {
       acc.basic += Number(calc.basicSalary || 0);
       acc.allowances += Number(calc.totalAllowances || 0);
+      acc.overtimePay += Number(calc.overtimePay || 0);
+      acc.bonuses += Number(calc.totalBonuses || 0);
       acc.overtime += Number(calc.overtimePay || 0) + Number(calc.totalBonuses || 0);
       acc.gross += Number(calc.grossSalary || 0);
       acc.tax += Number(calc.taxDeduction || 0);
@@ -562,6 +694,8 @@ export async function previewMonthlyPayroll({
     {
       basic: 0,
       allowances: 0,
+      overtimePay: 0,
+      bonuses: 0,
       overtime: 0,
       gross: 0,
       tax: 0,
@@ -575,10 +709,22 @@ export async function previewMonthlyPayroll({
     fiscalYear,
     bsYear: resolvedBs.bsYear,
     bsMonth: resolvedBs.bsMonth,
+    bsLabel,
+    adYear: targetYear,
+    adMonth: targetMonth,
+    periodStatus,
+    eligibleCount: eligibleEmployees.length,
+    existingCount,
+    existingDraftCount,
+    existingFinalizedCount,
+    existingPaidCount,
+    missingCount,
     count: items.length,
     totals: {
       basic: roundMoney(totals.basic),
       allowances: roundMoney(totals.allowances),
+      overtimePay: roundMoney(totals.overtimePay),
+      bonuses: roundMoney(totals.bonuses),
       overtime: roundMoney(totals.overtime),
       gross: roundMoney(totals.gross),
       tax: roundMoney(totals.tax),
@@ -586,6 +732,7 @@ export async function previewMonthlyPayroll({
       lopAndPeski: roundMoney(totals.lopAndPeski),
       net: roundMoney(totals.net),
     },
+    employees: employeeSummaries,
   };
 }
 
@@ -656,9 +803,10 @@ export async function generateMonthlyPayroll({
   bsMonth = null,
   workingDays,
   includeDashainBonus = false,
+  employeeIds = null,
   generatedByUserId,
 }) {
-  const { resolvedBs, items } = calculateEmployeePayrollsForPeriod({
+  const { resolvedBs, resolvedAd, items } = calculateEmployeePayrollsForPeriod({
     queryAllFn: tx.queryAll,
     queryOneFn: tx.queryOne,
     month,
@@ -667,8 +815,13 @@ export async function generateMonthlyPayroll({
     bsMonth,
     workingDays,
     includeDashainBonus,
+    employeeIds,
     skipExisting: true,
   });
+
+  const targetMonth = resolvedAd.adMonth;
+  const targetYear = resolvedAd.adYear;
+  const bsLabel = formatBsLabel(resolvedBs.bsYear, resolvedBs.bsMonth, targetYear, targetMonth);
 
   const createdIds = [];
   const updatedIds = [];
@@ -676,7 +829,9 @@ export async function generateMonthlyPayroll({
     if (existingDraftId) {
       tx.execute(
         `UPDATE payroll
-         SET working_days = ?,
+         SET bs_year = ?,
+             bs_month = ?,
+             working_days = ?,
              unpaid_leave_days = ?,
              basic_salary = ?,
              total_allowances = ?,
@@ -698,6 +853,8 @@ export async function generateMonthlyPayroll({
              net_salary = ?
          WHERE id = ? AND status = 'draft'`,
         [
+          resolvedBs.bsYear,
+          resolvedBs.bsMonth,
           calc.workingDays,
           calc.unpaidLeaveDays,
           calc.basicSalary,
@@ -727,8 +884,8 @@ export async function generateMonthlyPayroll({
         tx,
         payrollId: existingDraftId,
         employeeId: emp.employee_id,
-        month,
-        year,
+        month: targetMonth,
+        year: targetYear,
       });
       writePayrollDetailLines(tx, existingDraftId, calc, emp);
 
@@ -737,14 +894,14 @@ export async function generateMonthlyPayroll({
          WHERE employee_id = ? AND payroll_id IS NULL
            AND CAST(strftime('%m', bonus_date) AS INTEGER) = ?
            AND CAST(strftime('%Y', bonus_date) AS INTEGER) = ?`,
-        [existingDraftId, emp.employee_id, month, year]
+        [existingDraftId, emp.employee_id, targetMonth, targetYear]
       );
       tx.execute(
         `UPDATE deductions SET payroll_id = ?
          WHERE employee_id = ? AND payroll_id IS NULL
            AND CAST(strftime('%m', deduction_date) AS INTEGER) = ?
            AND CAST(strftime('%Y', deduction_date) AS INTEGER) = ?`,
-        [existingDraftId, emp.employee_id, month, year]
+        [existingDraftId, emp.employee_id, targetMonth, targetYear]
       );
       continue;
     }
@@ -762,8 +919,8 @@ export async function generateMonthlyPayroll({
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)`,
       [
         emp.employee_id,
-        month,
-        year,
+        targetMonth,
+        targetYear,
         resolvedBs.bsYear,
         resolvedBs.bsMonth,
         calc.workingDays,
@@ -796,8 +953,8 @@ export async function generateMonthlyPayroll({
       tx,
       payrollId,
       employeeId: emp.employee_id,
-      month,
-      year,
+      month: targetMonth,
+      year: targetYear,
     });
 
     // Record itemized payroll_details rows for full auditability
@@ -808,17 +965,25 @@ export async function generateMonthlyPayroll({
        WHERE employee_id = ? AND payroll_id IS NULL
          AND CAST(strftime('%m', bonus_date) AS INTEGER) = ?
          AND CAST(strftime('%Y', bonus_date) AS INTEGER) = ?`,
-      [payrollId, emp.employee_id, month, year]
+      [payrollId, emp.employee_id, targetMonth, targetYear]
     );
     tx.execute(
       `UPDATE deductions SET payroll_id = ?
        WHERE employee_id = ? AND payroll_id IS NULL
          AND CAST(strftime('%m', deduction_date) AS INTEGER) = ?
          AND CAST(strftime('%Y', deduction_date) AS INTEGER) = ?`,
-      [payrollId, emp.employee_id, month, year]
+      [payrollId, emp.employee_id, targetMonth, targetYear]
     );
   }
-  return { createdIds, updatedIds };
+  return {
+    createdIds,
+    updatedIds,
+    bsYear: resolvedBs.bsYear,
+    bsMonth: resolvedBs.bsMonth,
+    bsLabel,
+    adYear: targetYear,
+    adMonth: targetMonth,
+  };
 }
 
 function writePayrollDetailLines(tx, payrollId, calc, emp = {}) {
@@ -884,15 +1049,13 @@ export async function adjustDraftPayroll({
       Number(overtimePay) +
       Number(totalBonuses)
   );
+  // Note: row.other_deductions already includes SSF/EPF/CIT/Peski + manual deductions
+  // (matching computePayrollBreakdown), so we must NOT subtract them a second time.
   const netSalary = roundMoney(
     Math.max(
       0,
       grossSalary -
         Number(row.tax_deduction || 0) -
-        Number(row.ssf_employee || 0) -
-        Number(row.epf_employee || 0) -
-        Number(row.cit_deduction || 0) -
-        Number(row.advance_deduction || 0) -
         Number(row.unpaid_leave_deduction || 0) -
         Number(otherDeductions || 0)
     )
@@ -945,6 +1108,66 @@ export async function adjustDraftPayroll({
     );
   }
   return true;
+}
+
+/**
+ * Controlled correction process for finalized or paid payroll records.
+ * Keeps the original finalized payslip immutable and queues an auditable
+ * bonus/addition or deduction entry for the next open payroll cycle.
+ */
+export function createControlledPayrollCorrection({
+  tx,
+  payrollId,
+  type,
+  title,
+  amount,
+  effectiveDate,
+  reason,
+}) {
+  const row = tx.queryOne(
+    `SELECT p.*, e.user_id AS employee_user_id, e.first_name, e.last_name, e.employee_code
+     FROM payroll p
+     INNER JOIN employees e ON e.id = p.employee_id
+     WHERE p.id = ?
+     LIMIT 1`,
+    [payrollId]
+  );
+  if (!row) {
+    const err = new Error('Payroll record not found');
+    err.status = 404;
+    throw err;
+  }
+  if (row.status === 'draft') {
+    const err = new Error('Draft payroll records can be adjusted directly or recalculated.');
+    err.status = 409;
+    throw err;
+  }
+
+  const bsLabel = formatBsLabel(row.bs_year, row.bs_month, row.pay_year, row.pay_month);
+  const cleanReason = String(reason || '').trim().slice(0, 200);
+  const remark = `Correction for ${bsLabel} Payroll #${row.id}: ${cleanReason}`;
+  const table = type === 'addition' ? 'bonuses' : 'deductions';
+  const dateCol = type === 'addition' ? 'bonus_date' : 'deduction_date';
+
+  const res = tx.execute(
+    `INSERT INTO ${table} (employee_id, payroll_id, title, amount, ${dateCol}, remarks)
+     VALUES (?, NULL, ?, ?, ?, ?)`,
+    [row.employee_id, title, roundMoney(amount), effectiveDate, remark]
+  );
+
+  return {
+    correctionId: res.insertId,
+    table,
+    payrollId: row.id,
+    employeeId: row.employee_id,
+    employeeUserId: row.employee_user_id || null,
+    employeeName: `${row.first_name} ${row.last_name}`,
+    sourcePeriodLabel: bsLabel,
+    amount: roundMoney(amount),
+    type,
+    effectiveDate,
+    remark,
+  };
 }
 
 export async function finalizePayrollRows({ tx, payrollIds }) {

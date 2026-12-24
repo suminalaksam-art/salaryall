@@ -26,6 +26,7 @@ import {
 import { PayslipModal } from '../../components/PayslipModal';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useLanguage } from '../../context/LanguageContext';
+import { formatBsAdPeriod } from '../../utils/nepaliCalendar';
 
 interface SalaryRevision {
   id: number;
@@ -507,7 +508,19 @@ export const EmployeePortalPage: React.FC<EmployeePortalPageProps> = ({
               ) : (
                 <>
                   <div className="flex items-center justify-between rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2.5">
-                    <span className="text-xs font-semibold text-[#0F172A]">Payslip Reference</span>
+                    <div>
+                      <span className="block text-xs font-semibold text-[#0F172A]">
+                        Payslip Reference
+                      </span>
+                      <span className="text-[11px] text-slate-600">
+                        {formatBsAdPeriod(
+                          selectedSlip.pay_year,
+                          selectedSlip.pay_month,
+                          selectedSlip.bs_year,
+                          selectedSlip.bs_month
+                        )}
+                      </span>
+                    </div>
                     <span className="font-mono text-xs font-bold text-[#047857]">
                       {selectedSlip.payslip_number}
                     </span>

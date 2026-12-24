@@ -21,6 +21,10 @@ const STYLES: Record<string, string> = {
   rejected: 'bg-red-50 text-red-700 border-red-200',
   terminated: 'bg-red-50 text-red-700 border-red-200',
   absent: 'bg-red-50 text-red-700 border-red-200',
+  failed: 'bg-red-50 text-red-700 border-red-200',
+  verification_failed: 'bg-red-50 text-red-700 border-red-200',
+  partial: 'bg-amber-50 text-amber-800 border-amber-200',
+  not_generated: 'bg-slate-100 text-slate-600 border-slate-200',
   cancelled: 'bg-slate-100 text-slate-600 border-slate-200',
 };
 
